@@ -1,12 +1,12 @@
-import { initial, readSnapshot, sameSnapshot, validSnapshot, type Remote, type Role } from '../src/model.ts';
+import project from '../config/project.json' with { type: 'json' };
+import { initialTemplateId, readSnapshot, sameSnapshot, startingReview, validSnapshot, type Remote, type Role } from '../src/model.ts';
 import { equalKeys, keyHash, viewerKeyFromHash } from '../src/access.ts';
 
-type Env = { DB: D1Database; WRITE_LIMIT: RateLimit };
+type Env = { DB: D1Database; WRITE_LIMIT: RateLimit; WORKSPACE_TTL_DAYS?: string };
 type RevisionRow = { revision: number; snapshot: string };
 const keyPattern = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const ttl = 21 * 24 * 60 * 60 * 1000;
-const maxBodyBytes = 32 * 1024;
+const maxBodyBytes = 64 * 1024;
 
 function json(data: unknown, status = 200) {
   return Response.json(data, {
@@ -69,15 +69,20 @@ async function handle(request: Request, env: Env) {
     if (!(await env.WRITE_LIMIT.limit({ key: `create:${client}` })).success) {
       return json({ error: 'Too many new workspaces. Try again in a minute.' }, 429);
     }
+    const options = request.body ? await readBody(request) : { template: initialTemplateId };
+    const snapshot = typeof options?.template === 'string' && startingReview(options.template);
+    if (!snapshot) return json({ error: 'Choose a valid review template.' }, 400);
+    const days = Number(env.WORKSPACE_TTL_DAYS);
+    const lifetime = Number.isSafeInteger(days) && days > 0 ? days : project.workspaceLifetimeDays;
     const id = crypto.randomUUID();
     const token = Array.from(crypto.getRandomValues(new Uint8Array(32)),
       byte => byte.toString(16).padStart(2, '0')).join('');
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').bind(id, await keyHash(token), Date.now() + ttl),
-      env.DB.prepare('INSERT INTO revisions VALUES (?, 1, ?, ?)').bind(id, crypto.randomUUID(), JSON.stringify(initial)),
+      env.DB.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').bind(id, await keyHash(token), Date.now() + lifetime * 86400000),
+      env.DB.prepare('INSERT INTO revisions VALUES (?, 1, ?, ?)').bind(id, crypto.randomUUID(), JSON.stringify(snapshot)),
       env.DB.prepare('INSERT INTO viewer_links VALUES (?, ?)').bind(id, crypto.randomUUID()),
     ]);
-    return json({ id, token, remote: { revision: 1, snapshot: initial } }, 201);
+    return json({ id, token, remote: { revision: 1, snapshot } }, 201);
   }
 
   const route = url.pathname.match(/^\/api\/workspaces\/([^/]+)(?:\/(history|view-link)(?:\/([1-9]\d{0,15}))?)?$/);

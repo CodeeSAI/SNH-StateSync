@@ -1,0 +1,59 @@
+{
+  "name": "DraftLatch",
+  "contributor": {
+    "name": "R SAI GANESH",
+    "url": "https://github.com/CodeeSAI"
+  },
+  "repository": "https://github.com/CodeeSAI/SNH-StateSync",
+  "judgeGuideSection": "try-the-judge-flow",
+  "challenge": {
+    "id": "SNH-WD-01",
+    "name": "StateSync"
+  },
+  "workspaceLifetimeDays": 21,
+  "additionalTemplates": {
+    "content": {
+      "name": "Content launch",
+      "title": "Content launch review",
+      "checks": {
+        "login": { "name": "Read the headline", "detail": "Check that the page makes its purpose clear in the opening paragraph." },
+        "checkout": { "name": "Open the main links", "detail": "Follow the main links and confirm they open the intended pages." },
+        "mobile": { "name": "Check images on a phone", "detail": "Look for clipped text, slow images, or an unreadable layout on a phone." },
+        "accessibility": { "name": "Check image descriptions", "detail": "Confirm that important images have useful text descriptions." }
+      }
+    },
+    "accessibility": {
+      "name": "Accessibility review",
+      "title": "Accessibility review",
+      "checks": {
+        "login": { "name": "Read at 200% zoom", "detail": "Zoom the page and check that the main content and controls still fit." },
+        "checkout": { "name": "Check form errors", "detail": "Submit an empty test form and check that the errors explain what to change." },
+        "mobile": { "name": "Check touch controls", "detail": "Make sure the important buttons are easy to find and tap on a phone." },
+        "accessibility": { "name": "Navigate with a keyboard", "detail": "Use Tab, Shift+Tab, and Enter to complete the main task." }
+      }
+    }
+  },
+  "reviewTemplate": {
+    "name": "Website release",
+    "title": "Storefront release",
+    "minutesPerCheck": "5",
+    "checks": {
+      "login": {
+        "name": "Sign in",
+        "detail": "Try signing in with a test account. Refresh the page and check that you’re still signed in."
+      },
+      "checkout": {
+        "name": "Place a test order",
+        "detail": "Add an item to the cart and try checkout using a test payment. Look for an order confirmation."
+      },
+      "mobile": {
+        "name": "Use the site on a phone",
+        "detail": "Open the site on a phone. Check that you can read the page, open the menu, and tap the main buttons."
+      },
+      "accessibility": {
+        "name": "Use the site with a keyboard",
+        "detail": "Press Tab to move between links and buttons. Check that you can always see which one is selected."
+      }
+    }
+  }
+}

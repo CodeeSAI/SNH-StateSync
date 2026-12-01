@@ -2,7 +2,7 @@ import { fields, initial, validSnapshot, type Conflict, type Field, type Remote,
 import { equalKeys } from './access.ts';
 
 const coreLocationFields = ['step', 'selected', 'filter'] as const;
-const locationFields = [...coreLocationFields, 'editingPoint'] as const;
+const locationFields = [...coreLocationFields, 'editingPoint', 'layout', 'viewport'] as const;
 type LocationField = typeof locationFields[number];
 type ContentField = Exclude<Field, LocationField>;
 const contentFields = fields.filter((field): field is ContentField =>
@@ -16,29 +16,33 @@ export type Checkpoint = {
   changes: Array<[ContentField, string, string]>;
 };
 
-export const maxCheckpointBytes = 64 * 1024;
+export const maxCheckpointBytes = 128 * 1024;
 export const maxQrBytes = 850;
 export const byteCount = (text: string) => new TextEncoder().encode(text).byteLength;
-const packedPrefix = 'DL2.';
+const packedPrefix = 'DL3.';
+const olderPrefix = 'DL2.';
 
 export function packCheckpointQr(text: string) {
   const { checkpoint, tag }: { checkpoint: Checkpoint; tag: string } = JSON.parse(text);
   const { position } = checkpoint;
   return packedPrefix + JSON.stringify([
     checkpoint.workspaceId, checkpoint.revision, position.step, position.selected,
-    position.filter, position.editingPoint, checkpoint.changes, tag,
+    position.filter, position.editingPoint, position.layout, position.viewport, checkpoint.changes, tag,
   ]);
 }
 
 function expandCheckpointQr(text: string) {
-  if (!text.startsWith(packedPrefix)) return text;
+  const previous = text.startsWith(olderPrefix);
+  if (!previous && !text.startsWith(packedPrefix)) return text;
   const data: unknown = JSON.parse(text.slice(packedPrefix.length));
-  if (byteCount(text) > maxQrBytes || !Array.isArray(data) || data.length !== 8) {
+  if (byteCount(text) > maxQrBytes || !Array.isArray(data) || data.length !== (previous ? 8 : 10)) {
     throw new Error('Invalid compact checkpoint.');
   }
-  const [workspaceId, revision, step, selected, filter, editingPoint, changes, tag] = data;
+  const [workspaceId, revision, step, selected, filter, editingPoint] = data;
+  const position = { step, selected, filter, editingPoint, ...(previous ? {} : { layout: data[6], viewport: data[7] }) };
+  const [changes, tag] = data.slice(-2);
   return JSON.stringify({
-    checkpoint: { version: 1, workspaceId, revision, position: { step, selected, filter, editingPoint }, changes },
+    checkpoint: { version: 1, workspaceId, revision, position, changes },
     tag,
   });
 }
@@ -81,7 +85,8 @@ export function createCheckpoint(workspaceId: string, base: Remote, draft: Snaps
   }
   return {
     version: 1, workspaceId, revision: base.revision,
-    position: { step: draft.step, selected: draft.selected, filter: draft.filter, editingPoint: draft.editingPoint }, changes,
+    position: { step: draft.step, selected: draft.selected, filter: draft.filter, editingPoint: draft.editingPoint,
+      layout: draft.layout, viewport: draft.viewport }, changes,
   };
 }
 
@@ -91,7 +96,7 @@ export function parseCheckpoint(text: string, workspaceId: string): Checkpoint {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error('Choose a ResumePoint checkpoint file or QR code.');
+    throw new Error('Choose a DraftLatch checkpoint file or QR code.');
   }
   if (!data || data.version !== 1 || !Number.isSafeInteger(data.revision) || data.revision < 1
     || !Array.isArray(data.changes) || data.changes.length > contentFields.length
@@ -111,7 +116,10 @@ export function parseCheckpoint(text: string, workspaceId: string): Checkpoint {
     }
     seen.add(key);
   }
-  return { ...data, position: { ...data.position, editingPoint: data.position.editingPoint ?? '' } };
+  return { ...data, position: {
+    ...data.position, editingPoint: data.position.editingPoint ?? initial.editingPoint,
+    layout: data.position.layout ?? initial.layout, viewport: data.position.viewport ?? initial.viewport,
+  } };
 }
 
 export function applyCheckpoint(draft: Snapshot, checkpoint: Checkpoint) {

@@ -1,5 +1,5 @@
 import {
-  mergeSnapshots, readSnapshot, sameSnapshot, type Conflict, type Field, type Remote, type Role, type Snapshot,
+  initialTemplateId, mergeSnapshots, readSnapshot, sameSnapshot, type Conflict, type Field, type Remote, type Role, type Snapshot,
 } from './model.ts';
 import { applyCheckpoint, type Checkpoint } from './checkpoint.ts';
 
@@ -13,6 +13,7 @@ type Workspace = {
   conflicts: Conflict[];
   updatedAt?: number;
   role?: Role;
+  syncPaused?: boolean;
 };
 type View = {
   workspace?: Workspace;
@@ -133,11 +134,11 @@ export async function workspaceRevision(workspace: Access, revision: number, sig
 
 export async function recentReviews() {
   const db = await database();
-  return new Promise<{ id: string; title: string; step: Snapshot['step']; role?: Role }[]>((resolve, reject) => {
+  return new Promise<{ id: string; title: string; step: Snapshot['step']; role?: Role; updatedAt?: number }[]>((resolve, reject) => {
     const request = db.transaction('workspaces').objectStore('workspaces').getAll();
     request.onsuccess = () => resolve((request.result as Workspace[])
       .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
-      .map(({ id, draft, role }) => ({ id: id.split(':')[0], title: draft.title, step: draft.step, role })));
+      .map(({ id, draft, role, updatedAt }) => ({ id: id.split(':')[0], title: draft.title, step: draft.step, role, updatedAt })));
     request.onerror = () => reject(request.error);
   });
 }
@@ -234,7 +235,7 @@ export function createWorkspaceController() {
 
   async function sync(pull: boolean) {
     const current = view.workspace;
-    if (!current || view.readOnly || view.syncing || !view.online || current.conflicts.length) return;
+    if (!current || current.syncPaused || view.readOnly || view.syncing || !view.online || current.conflicts.length) return;
     if (!pull && !current.pending && sameSnapshot(current.draft, current.base.snapshot)) return;
     update({ syncing: true, error: '' });
     try {
@@ -283,7 +284,7 @@ export function createWorkspaceController() {
     } finally {
       update({ syncing: false });
       const latest = view.workspace;
-      if (latest && !view.readOnly && !view.error && !latest.conflicts.length
+      if (latest && !latest.syncPaused && !view.readOnly && !view.error && !latest.conflicts.length
         && !sameSnapshot(latest.draft, latest.base.snapshot)) scheduleSync();
     }
   }
@@ -335,10 +336,12 @@ export function createWorkspaceController() {
     }
   }
 
-  async function create() {
+  async function create(template = initialTemplateId) {
     update({ loading: true, error: '' });
     try {
-      const response = await fetch(apiPath(), { method: 'POST' });
+      const response = await fetch(apiPath(), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template }),
+      });
       if (!response.ok) throw new Error(await responseError(response));
       const { id, token, remote: base }: { id: string; token: string; remote: Remote } = await response.json();
       history.replaceState(null, '', workspacePath(id));
@@ -358,7 +361,20 @@ export function createWorkspaceController() {
     const draft = { ...workspace.draft, ...changes };
     if (sameSnapshot(workspace.draft, draft)) return;
     void save({ ...workspace, draft }).catch(() => {});
-    if (view.online) scheduleSync();
+    if (view.online && !workspace.syncPaused) scheduleSync();
+  }
+
+  async function toggleSyncPause() {
+    const workspace = view.workspace;
+    if (!workspace || workspace.role === 'viewer' || view.readOnly || view.syncing) return;
+    const syncPaused = !workspace.syncPaused;
+    clearTimeout(timeout);
+    try {
+      await save({ ...workspace, syncPaused });
+      if (!syncPaused) void sync(true);
+    } catch {
+      // The local save status identifies storage failures.
+    }
   }
 
   function resolve(values: Partial<Record<Field, string>>) {
@@ -432,6 +448,6 @@ export function createWorkspaceController() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    initialize, create, edit, resolve, importCheckpoint, editInThisTab, sync: () => sync(true),
+    initialize, create, edit, resolve, importCheckpoint, editInThisTab, toggleSyncPause, sync: () => sync(true),
   };
 }

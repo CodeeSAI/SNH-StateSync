@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { byteCount, maxCheckpointBytes, maxQrBytes, packCheckpointQr, sealCheckpoint, verifyCheckpoint, type Checkpoint } from './checkpoint.ts';
-import { checks, fieldLabels } from './model.ts';
+import { fieldLabels, type Snapshot } from './model.ts';
 
 type Props = {
   link: string;
   editKey?: string;
   makeViewLink?: (replace?: boolean) => Promise<string>;
   checkpoint: Checkpoint;
+  checks: Array<{ id: Snapshot['selected']; name: string }>;
   canImport: boolean;
   onImport: (checkpoint: Checkpoint) => Promise<void>;
 };
@@ -39,7 +40,7 @@ function LiveScanner({ onScan, onError }: { onScan: (text: string) => void; onEr
   return <video className="scanner-video" aria-label="Camera preview" muted playsInline ref={video} />;
 }
 
-export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, canImport, onImport }: Props) {
+export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, canImport, onImport }: Props) {
   const [mode, setMode] = useState<Mode>('Private link');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -47,6 +48,8 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, canImpor
   const [showCamera, setShowCamera] = useState(false);
   const [pending, setPending] = useState<{ checkpoint: Checkpoint; verified: boolean }>();
   const [trustLegacy, setTrustLegacy] = useState(false);
+  const importedCheck = pending?.checkpoint.position.selected;
+  const importedName = pending?.checkpoint.changes.find(([field]) => field === `${importedCheck}Name`)?.[2];
   const [applying, setApplying] = useState(false);
   const [linkRole, setLinkRole] = useState<'editor' | 'viewer'>('editor');
   const [viewLink, setViewLink] = useState('');
@@ -230,7 +233,7 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, canImpor
       }} />}
       {pending && <div className="checkpoint-preview">
         <h3>Changes to bring over</h3>
-        <p>{checks.find(check => check.id === pending.checkpoint.position.selected)?.name}
+        <p>{importedName || checks.find(check => check.id === importedCheck)?.name}
           {pending.verified && ' · Verified for this review'}</p>
         {pending.checkpoint.changes.length > 0 && <ul>{pending.checkpoint.changes.map(([field, , value]) =>
           <li key={field}><strong>{fieldLabels[field]}</strong><span>{value || 'Cleared'}</span></li>,

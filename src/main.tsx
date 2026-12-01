@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import project from '../config/project.json' with { type: 'json' };
 import {
-  checks, decisions, fieldLabels, filters, maxText, parseEditingPoint, sameSnapshot,
+  decisions, fieldLabels, filters, initial, initialTemplateId, maxCheckDetail, maxCheckName, maxText,
+  parseEditingPoint, reviewChecks, reviewTemplates, sameSnapshot, startingReview,
   type Conflict, type Field, type Snapshot, type TextField,
 } from './model.ts';
 import { createWorkspaceController, handoffLink, recentReviews, viewerLink, workspacePath } from './workspace.ts';
@@ -9,22 +11,25 @@ import { createCheckpoint } from './checkpoint.ts';
 import { HandoffPanel } from './HandoffPanel.tsx';
 import { HistoryPanel } from './HistoryPanel.tsx';
 import { RecoveryPanel, remainingEstimate } from './RecoveryPanel.tsx';
+import { ReviewBoard, resultNames } from './ReviewBoard.tsx';
+import { restoreViewport, ViewportRecovery } from './ViewportRecovery.tsx';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/manrope';
 import './styles.css';
 
 const controller = createWorkspaceController();
 const stepNames = { Scope: 'Review details', Checklist: 'Website checks', 'Sign-off': 'Finish review' };
-const resultNames = { Pending: 'To do', Passed: 'Works', Failed: 'Needs fixing' };
 const decisionNames = { Undecided: 'Still deciding', 'Ready to release': 'Yes, ready', 'Needs fixes': 'Fix issues first' };
 
 function Brand() {
-  return <a className="brand" href="/" aria-label="DraftLatch home">
+  return <a className="brand" href="/" aria-label={`${project.name} home`}>
     <span className="brand-mark" aria-hidden="true">✓</span>
-    DraftLatch
+    {project.name}
   </a>;
 }
 
 function Contributor() {
-  return <span className="contributor">Contributor · <a href="https://github.com/CodeeSAI" rel="noreferrer">R SAI GANESH</a></span>;
+  return <span className="contributor">Contributor · <a href={project.contributor.url} rel="noreferrer">{project.contributor.name}</a></span>;
 }
 
 function ThemeToggle() {
@@ -41,7 +46,9 @@ function ThemeToggle() {
     return () => system.removeEventListener('change', followSystem);
   }, []);
   useEffect(() => {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#131914' : '#eff0ed');
+    const color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    const value = dark ? color?.dataset.dark : color?.dataset.light;
+    if (color && value) color.content = value;
   }, [dark]);
   return <button type="button" className="theme-toggle" aria-label="Dark mode" aria-pressed={dark} onClick={() => {
     const mode = dark ? 'light' : 'dark';
@@ -54,7 +61,13 @@ function ThemeToggle() {
 }
 
 function Landing({ error, loading }: { error: string; loading: boolean }) {
+  const [templateId, setTemplateId] = useState(initialTemplateId);
+  const template = startingReview(templateId) ?? initial;
+  const sampleChecks = reviewChecks(template);
+  const complete = sampleChecks.filter(check => template[`${check.id}Status`] !== 'Pending').length;
   const [reviews, setReviews] = useState<Awaited<ReturnType<typeof recentReviews>>>([]);
+  const [reviewSearch, setReviewSearch] = useState('');
+  const visibleReviews = reviews.filter(review => review.title.toLocaleLowerCase().includes(reviewSearch.trim().toLocaleLowerCase()));
   useEffect(() => {
     let active = true;
     void recentReviews().then(items => {
@@ -66,29 +79,40 @@ function Landing({ error, loading }: { error: string; loading: boolean }) {
     <header className="landing-header"><div className="brand-controls"><Brand /><ThemeToggle /></div><Contributor /></header>
     <main className="landing-content">
       <div className="hero-copy">
-        <h1>Is your website<br className="hero-break" /> ready to share?</h1>
-        <p className="intro">Check a few things, note what needs fixing, and pick up where you left off. Your work saves as you go.</p>
-        <button className="primary" disabled={loading} onClick={() => void controller.create()}>
+        <h1>Pick up right<br className="hero-break" /> where you left off.</h1>
+        <p className="intro">Start a review on one device. Keep your place, notes, and unfinished decisions when you switch to another.</p>
+        <label className="starter-label">Choose a review template<select value={templateId}
+          onChange={event => setTemplateId(event.currentTarget.value)}>
+          {reviewTemplates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select></label>
+        <button className="primary" disabled={loading} onClick={() => void controller.create(templateId)}>
           {loading ? 'Opening review…' : 'Start a sample review'}
         </button>
-        <p className="sample-note">Try it with an example online shop.</p>
-        <a className="judge-guide" href="https://github.com/CodeeSAI/SNH-StateSync#try-the-judge-flow" rel="noreferrer">Judge walkthrough</a>
+        <a className="judge-guide" href={`${project.repository}#${project.judgeGuideSection}`} rel="noreferrer">Judge walkthrough</a>
         {error && <p className="error" role="alert">{error}</p>}
         {reviews.length > 0 && <section className="device-reviews">
           <h2>Reviews on this device</h2>
-          <ul>{reviews.map(review => <li key={workspacePath(review.id, review.role)}>
-            <a href={workspacePath(review.id, review.role)}><strong>{review.title || 'Untitled review'}</strong><span>{review.role === 'viewer' ? 'View only' : stepNames[review.step]}</span></a>
+          {reviews.length > 1 && <label>Find a saved review<input type="search" value={reviewSearch}
+            onChange={event => setReviewSearch(event.currentTarget.value)} /></label>}
+          <ul>{visibleReviews.map(review => <li key={workspacePath(review.id, review.role)}>
+            <a href={workspacePath(review.id, review.role)}><strong>{review.title || 'Untitled review'}</strong>
+              <span>{review.role === 'viewer' ? 'View only' : stepNames[review.step]}
+                {review.updatedAt && ` · ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(review.updatedAt)}`}
+              </span>
+            </a>
           </li>)}</ul>
+          {visibleReviews.length === 0 && <p>No saved reviews match that search.</p>}
         </section>}
       </div>
       <aside className="landing-preview" aria-label="Example release review">
-        <div className="preview-top"><span>Sample checklist</span><span className="pill passed">2 of 4 checked</span></div>
-        <h2>Online shop</h2><div className="preview-progress" aria-hidden="true"><span /></div>
-        <div className="preview-row"><span>Sign in</span><span className="pill passed">Works</span></div>
-        <div className="preview-row"><span>Place a test order</span><span className="pill failed">Needs fixing</span></div>
-        <div className="preview-row"><span>Use the site on a phone</span><span className="pill">To do</span></div>
-        <div className="preview-foot"><strong>Pick up here</strong><span>Use the site on a phone</span></div>
-        <div className="device-trail"><span>Made on laptop</span><span aria-hidden="true">→</span><span>Ready to resume on phone</span></div>
+        <div className="preview-top"><span>Sample checklist</span><span className="pill">{complete} of {sampleChecks.length} checked</span></div>
+        <h2>{template.title}</h2><progress className="preview-progress" aria-label="Sample checks completed" max={sampleChecks.length} value={complete} />
+        {sampleChecks.map(check => {
+          const status = template[`${check.id}Status`];
+          return <div className="preview-row" key={check.id}><span>{check.name}</span>
+            <span className={`pill ${status.toLowerCase()}`}>{resultNames[status]}</span></div>;
+        })}
+        <div className="preview-foot"><strong>First check</strong><span>{sampleChecks.find(check => check.id === template.selected)?.name}</span></div>
       </aside>
     </main>
   </div>;
@@ -144,11 +168,22 @@ function Scope({ draft }: { draft: Snapshot }) {
     <h2>Review details</h2>
     <label>Review name<input value={draft.title} maxLength={maxText} onChange={event => controller.edit({ title: event.target.value })} /></label>
     <label>What are you checking? <small>Optional</small><DraftText draft={draft} field="scope" rows={4} /></label>
+    <details className="check-settings">
+      <summary>Edit checklist names and instructions</summary>
+      {reviewChecks(draft).map((check, index) => <fieldset key={check.id}>
+        <legend>Check {index + 1}</legend>
+        <label>Check name<input value={draft[`${check.id}Name`]} maxLength={maxCheckName}
+          onChange={event => controller.edit({ [`${check.id}Name`]: event.currentTarget.value })} /></label>
+        <label>Instructions<textarea rows={2} value={draft[`${check.id}Detail`]} maxLength={maxCheckDetail}
+          onChange={event => controller.edit({ [`${check.id}Detail`]: event.currentTarget.value })} /></label>
+      </fieldset>)}
+    </details>
     <button className="primary" onClick={() => controller.edit({ step: 'Checklist' })}>Back to checks</button>
   </section>;
 }
 
 function Checklist({ draft }: { draft: Snapshot }) {
+  const checks = reviewChecks(draft);
   const visible = checks.filter(check => draft.filter === 'All' || draft[`${check.id}Status`] === draft.filter);
   const active = checks.find(check => check.id === draft.selected)!;
   const statusField = `${active.id}Status` as const;
@@ -207,6 +242,7 @@ function Checklist({ draft }: { draft: Snapshot }) {
 }
 
 function Signoff({ draft }: { draft: Snapshot }) {
+  const checks = reviewChecks(draft);
   const open = checks.filter(check => draft[`${check.id}Status`] !== 'Passed');
   const estimate = remainingEstimate(draft);
   return <section className="content-panel">
@@ -246,14 +282,17 @@ function App() {
   const view = useSyncExternalStore(controller.subscribe, controller.get);
   const [tool, setTool] = useState<'handoff' | 'history' | 'proof'>();
   const [announcement, setAnnouncement] = useState('');
+  const [restoreCount, setRestoreCount] = useState(0);
   const workspace = view.workspace;
   if (!workspace) return <Landing error={view.error} loading={view.loading} />;
   const { draft, base, conflicts } = workspace;
+  const checks = reviewChecks(draft);
   const canEdit = workspace.role !== 'viewer';
   const inSync = !workspace.pending && sameSnapshot(draft, base.snapshot);
   const status = !canEdit ? 'View only' : view.readOnly ? 'Viewing only in this tab'
     : conflicts.length ? 'Choose an edit to keep'
     : !view.saved ? 'Saving on this device…'
+    : workspace.syncPaused ? 'Sync paused'
     : view.syncing ? 'Saving online…'
     : !view.online || !inSync || view.error ? 'Saved on this device'
     : 'Saved online';
@@ -267,7 +306,7 @@ function App() {
     const point = parseEditingPoint(draft.editingPoint);
     if (!point || blocksEditing) return;
     const item = checks.find(check => `${check.id}Note` === point.field);
-    controller.edit(item ? { step: 'Checklist', selected: item.id }
+    controller.edit(item ? { step: 'Checklist', selected: item.id, layout: 'Guided' }
       : { step: point.field === 'scope' ? 'Scope' : 'Sign-off' });
     requestAnimationFrame(() => {
       const field = document.querySelector<HTMLTextAreaElement>(`[data-edit-field="${point.field}"]`);
@@ -276,10 +315,12 @@ function App() {
     });
   }
   return <div className="app-shell">
+    <ViewportRecovery key={`${workspace.id}:${view.recovery}:${restoreCount}`} position={draft.viewport} enabled={!blocksEditing}
+      onPosition={viewport => controller.edit({ viewport })} />
     <header className="app-header">
       <div className="brand-controls"><Brand /><ThemeToggle /></div>
       <div className="action-row">
-        <span className={`pill sync-status ${!view.readOnly && view.online && inSync && !view.error ? 'passed' : 'waiting'}`} role="status">
+        <span className={`pill sync-status ${!view.readOnly && view.online && !workspace.syncPaused && inSync && !view.error ? 'passed' : 'waiting'}`} role="status">
           <span className="status-dot" />{status}
         </span>
         <button className="primary" aria-expanded={showHandoff}
@@ -298,7 +339,7 @@ function App() {
               event.currentTarget.closest('details')?.removeAttribute('open');
               setTool(showHistory ? undefined : 'history');
             }}>Past saves</button>
-            <button disabled={!view.online || view.syncing || view.readOnly || Boolean(conflicts.length)} onClick={event => {
+            <button disabled={!view.online || workspace.syncPaused || view.syncing || view.readOnly || Boolean(conflicts.length)} onClick={event => {
               event.currentTarget.closest('details')?.removeAttribute('open');
               void controller.sync();
             }}>Check for updates</button>
@@ -325,28 +366,42 @@ function App() {
         editKey={canEdit ? workspace.token : undefined}
         makeViewLink={canEdit ? replace => viewerLink(workspace, replace) : undefined}
         checkpoint={createCheckpoint(workspace.id, base, draft)} canImport={!blocksEditing && !view.syncing}
+        checks={checks}
         onImport={async checkpoint => {
           await controller.importCheckpoint(checkpoint);
           setTool(undefined);
+          setRestoreCount(count => count + 1);
           setAnnouncement('Review opened on this device.');
         }} />}
       {showHistory && <HistoryPanel workspace={workspace} enabled={!blocksEditing && !view.syncing} onRestore={snapshot => {
         controller.edit(snapshot);
         setTool(undefined);
+        setRestoreCount(count => count + 1);
         setAnnouncement('Earlier save opened. Your review will save automatically.');
       }} />}
       {showProof && <RecoveryPanel draft={draft} base={base} saved={view.saved} online={view.online}
-        role={workspace.role} source={view.recovery} onJump={jumpToEdit} canJump={!blocksEditing} conflictCount={conflicts.length} />}
+        role={workspace.role} source={view.recovery} onJump={jumpToEdit} canJump={!blocksEditing}
+        conflictCount={conflicts.length} onRestoreViewport={() => restoreViewport(draft.viewport)} />}
       <div className="workspace-layout">
-        <nav className="step-nav" aria-label="Review steps">
-          {(['Checklist', 'Sign-off'] as const).map(step => <button key={step} type="button"
-            aria-current={draft.step === step ? 'step' : undefined}
-            disabled={blocksEditing} onClick={() => controller.edit({ step })}>{stepNames[step]}</button>)}
-        </nav>
-        <fieldset className="editor-content" disabled={view.readOnly || !canEdit} aria-label="Review editor">
+        <aside className="workspace-rail">
+          <nav className="step-nav" aria-label="Review steps">
+            <button type="button" aria-current={draft.step === 'Checklist' && draft.layout === 'Guided' ? 'step' : undefined}
+              disabled={blocksEditing} onClick={() => controller.edit({ step: 'Checklist', layout: 'Guided', viewport: '0' })}>Website checks</button>
+            <button type="button" aria-current={draft.step === 'Checklist' && draft.layout === 'Board' ? 'step' : undefined}
+              disabled={blocksEditing} onClick={() => controller.edit({ step: 'Checklist', layout: 'Board', viewport: '0' })}>Review board</button>
+            <button type="button" aria-current={draft.step === 'Sign-off' ? 'step' : undefined}
+              disabled={blocksEditing} onClick={() => controller.edit({ step: 'Sign-off', viewport: '0' })}>Finish review</button>
+          </nav>
+          {canEdit && <section className="sync-card" aria-label="Sync controls">
+            <div><h2>This device</h2><p>{workspace.syncPaused ? 'Changes stay here until sync resumes.' : `Online save · Revision ${base.revision}`}</p></div>
+            <button className="secondary" disabled={view.readOnly || view.syncing}
+              onClick={() => void controller.toggleSyncPause()}>{workspace.syncPaused ? 'Resume sync' : 'Pause sync'}</button>
+          </section>}
+        </aside>
+        <fieldset key={`${draft.step}:${draft.layout}`} className="editor-content" disabled={view.readOnly || !canEdit} aria-label="Review editor">
           {conflicts.length ? <ConflictPanel conflicts={conflicts} />
             : draft.step === 'Scope' ? <Scope draft={draft} />
-            : draft.step === 'Checklist' ? <Checklist draft={draft} />
+            : draft.step === 'Checklist' ? draft.layout === 'Board' ? <ReviewBoard draft={draft} onEdit={controller.edit} /> : <Checklist draft={draft} />
             : <Signoff draft={draft} />}
         </fieldset>
       </div>
@@ -358,6 +413,7 @@ function App() {
   </div>;
 }
 
+document.title = `${project.name} · Release review`;
 createRoot(document.getElementById('root')!).render(<App />);
 void controller.initialize();
 

@@ -1,18 +1,20 @@
+import project from '../config/project.json' with { type: 'json' };
+
 export const steps = ['Scope', 'Checklist', 'Sign-off'] as const;
 export const statuses = ['Pending', 'Passed', 'Failed'] as const;
-export const checks = [
-  { id: 'login', name: 'Sign in', detail: 'Try signing in with a test account. Refresh the page and check that you’re still signed in.' },
-  { id: 'checkout', name: 'Place a test order', detail: 'Add an item to the cart and try checkout using a test payment. Look for an order confirmation.' },
-  { id: 'mobile', name: 'Use the site on a phone', detail: 'Open the site on a phone. Check that you can read the page, open the menu, and tap the main buttons.' },
-  { id: 'accessibility', name: 'Use the site with a keyboard', detail: 'Press Tab to move between links and buttons. Check that you can always see which one is selected.' },
-] as const;
-
-type CheckId = typeof checks[number]['id'];
+const template = project.reviewTemplate;
+type CheckId = keyof typeof template.checks;
+const checkIds = Object.keys(template.checks) as CheckId[];
+export const checks = checkIds.map(id => ({ id, ...template.checks[id] }));
+export const initialTemplateId = 'website';
+const templates = { [initialTemplateId]: template, ...project.additionalTemplates };
+export const reviewTemplates = Object.entries(templates).map(([id, value]) => ({ id, name: value.name }));
+export const layouts = ['Guided', 'Board'] as const;
 type Status = typeof statuses[number];
 export const decisions = ['Undecided', 'Ready to release', 'Needs fixes'] as const;
 export const filters = ['All', ...statuses] as const;
 
-export type Snapshot = {
+type ReviewState = {
   title: string;
   scope: string;
   step: typeof steps[number];
@@ -23,15 +25,40 @@ export type Snapshot = {
   editingPoint: string;
   minutesPerCheck: string;
   decisionState: 'Draft' | 'Recorded';
+  layout: typeof layouts[number];
+  checkOrder: string;
+  viewport: string;
 } & Record<`${CheckId}Status`, Status> & Record<`${CheckId}Note`, string>;
+type CheckCopy = Record<`${CheckId}Name` | `${CheckId}Detail`, string>;
+export type Snapshot = ReviewState & CheckCopy;
 
 export const initial: Snapshot = {
-  title: 'Storefront release', scope: '', step: 'Checklist', selected: 'login', filter: 'All',
+  title: template.title, scope: '', step: 'Checklist', selected: checkIds[0], filter: 'All',
   decision: 'Undecided', signoff: '',
-  editingPoint: '', minutesPerCheck: '5', decisionState: 'Draft',
-  loginStatus: 'Pending', loginNote: '', checkoutStatus: 'Pending', checkoutNote: '',
-  mobileStatus: 'Pending', mobileNote: '', accessibilityStatus: 'Pending', accessibilityNote: '',
+  editingPoint: '', minutesPerCheck: template.minutesPerCheck, decisionState: 'Draft',
+  layout: 'Guided', checkOrder: checkIds.join(','), viewport: '0',
+  ...Object.fromEntries(checks.flatMap(({ id, name, detail }) => [
+    [`${id}Status`, 'Pending'], [`${id}Note`, ''], [`${id}Name`, name], [`${id}Detail`, detail],
+  ])) as Pick<Snapshot, `${CheckId}Status` | `${CheckId}Note`> & CheckCopy,
 };
+
+export function reviewChecks(draft: Snapshot) {
+  return (draft.checkOrder.split(',') as CheckId[]).map(id => ({
+    id,
+    name: draft[`${id}Name`].trim() || template.checks[id].name,
+    detail: draft[`${id}Detail`].trim() || template.checks[id].detail,
+  }));
+}
+
+export function startingReview(templateId: string): Snapshot | undefined {
+  if (!Object.hasOwn(templates, templateId)) return undefined;
+  const preset = templates[templateId as keyof typeof templates];
+  return {
+    ...initial, title: preset.title,
+    ...Object.fromEntries(checkIds.flatMap(id =>
+      [[`${id}Name`, preset.checks[id].name], [`${id}Detail`, preset.checks[id].detail]])),
+  };
+}
 
 export type Field = keyof Snapshot;
 export type Role = 'editor' | 'viewer';
@@ -39,18 +66,21 @@ export type Remote = { revision: number; snapshot: Snapshot; role?: Role };
 export type Conflict = { field: Field; local: string; remote: string; source?: 'handoff' };
 export const fields = Object.keys(initial) as Field[];
 export const maxText = 1000;
-const addedFields = ['editingPoint', 'minutesPerCheck', 'decisionState'] as const;
-const requiredFields = fields.filter(field => !addedFields.some(added => added === field));
-export const textFields = ['scope', 'signoff', 'loginNote', 'checkoutNote', 'mobileNote', 'accessibilityNote'] as const;
+export const maxCheckName = 100;
+export const maxCheckDetail = 500;
+const addedFields = ['editingPoint', 'minutesPerCheck', 'decisionState', 'layout', 'checkOrder', 'viewport'] as const;
+const requiredFields = fields.filter(field => !addedFields.some(added => added === field) && !/(Name|Detail)$/.test(field));
+export const textFields = ['scope', 'signoff', ...checkIds.map(id => `${id}Note` as const)] as const;
 export type TextField = typeof textFields[number];
 
 export const fieldLabels: Record<Field, string> = {
   title: 'Release title', scope: 'Review scope', step: 'Review step', selected: 'Selected check',
   filter: 'Checklist filter', decision: 'Release decision', signoff: 'Sign-off note',
-  loginStatus: 'Login status', loginNote: 'Login note', checkoutStatus: 'Checkout status',
-  checkoutNote: 'Checkout note', mobileStatus: 'Mobile status', mobileNote: 'Mobile note',
-  accessibilityStatus: 'Keyboard navigation status', accessibilityNote: 'Keyboard navigation note',
   editingPoint: 'Editing position', minutesPerCheck: 'Minutes per check', decisionState: 'Decision status',
+  layout: 'Workspace layout', checkOrder: 'Checklist order', viewport: 'Scroll position',
+  ...Object.fromEntries(checks.flatMap(({ id, name }) =>
+    ['Status', 'Note', 'Name', 'Detail'].map(kind => [`${id}${kind}`, `${name} ${kind.toLowerCase()}`]))) as
+    Record<`${CheckId}${'Status' | 'Note' | 'Name' | 'Detail'}`, string>,
 };
 
 export function parseEditingPoint(value: string) {
@@ -60,6 +90,12 @@ export function parseEditingPoint(value: string) {
   const start = Number(parts[2]);
   const end = Number(parts[3]);
   return start <= end && end <= maxText ? { field, start, end } : undefined;
+}
+
+function validOrder(value: string) {
+  const ids = value.split(',');
+  return ids.length === checkIds.length && new Set(ids).size === checkIds.length
+    && checkIds.every(id => ids.includes(id));
 }
 
 export function validSnapshot(value: unknown): value is Snapshot {
@@ -72,7 +108,10 @@ export function validSnapshot(value: unknown): value is Snapshot {
     && (snapshot.editingPoint === '' || Boolean(parseEditingPoint(snapshot.editingPoint)))
     && /^(?:\d{1,3})?$/.test(snapshot.minutesPerCheck)
     && (snapshot.decisionState === 'Draft' || snapshot.decisionState === 'Recorded')
-    && checks.every(check => statuses.includes(snapshot[`${check.id}Status`]));
+    && layouts.includes(snapshot.layout) && validOrder(snapshot.checkOrder)
+    && /^(?:1000|[0-9]{1,3})$/.test(snapshot.viewport)
+    && checks.every(({ id }) => statuses.includes(snapshot[`${id}Status`])
+      && snapshot[`${id}Name`].length <= maxCheckName && snapshot[`${id}Detail`].length <= maxCheckDetail);
 }
 
 export function readSnapshot(value: unknown, previous?: Snapshot): Snapshot | undefined {
@@ -97,7 +136,7 @@ export function mergeSnapshots(base: Snapshot, local: Snapshot, remote: Snapshot
   const conflicts: Conflict[] = [];
   for (const field of fields) {
     if (local[field] === base[field] || local[field] === remote[field]) continue;
-    if (field !== 'editingPoint' && remote[field] !== base[field]) {
+    if (field !== 'editingPoint' && field !== 'viewport' && remote[field] !== base[field]) {
       conflicts.push({ field, local: local[field], remote: remote[field] });
     }
     Object.assign(snapshot, { [field]: local[field] });
