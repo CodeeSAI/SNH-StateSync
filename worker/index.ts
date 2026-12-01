@@ -1,9 +1,9 @@
-import { initial, validSnapshot, type Remote } from '../src/model.ts';
+import { initial, sameSnapshot, validSnapshot, type Remote } from '../src/model.ts';
 
 type Env = { DB: D1Database; WRITE_LIMIT: RateLimit };
 type RevisionRow = { revision: number; snapshot: string };
 const keyPattern = /^[a-f0-9]{64}$/;
-const idPattern = /^[a-f0-9-]{36}$/;
+const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const ttl = 21 * 24 * 60 * 60 * 1000;
 const maxBodyBytes = 32 * 1024;
 
@@ -73,7 +73,8 @@ async function handle(request: Request, env: Env) {
     return json({ id, token, remote: { revision: 1, snapshot: initial } }, 201);
   }
 
-  const id = url.pathname.match(/^\/api\/workspaces\/([^/]+)$/)?.[1];
+  const route = url.pathname.match(/^\/api\/workspaces\/([^/]+)(?:\/(history)(?:\/([1-9]\d{0,15}))?)?$/);
+  const id = route?.[1];
   if (!id || !idPattern.test(id)) return json({ error: 'Workspace not found.' }, 404);
   const token = request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]+)$/)?.[1];
   if (!token || !keyPattern.test(token)) return json({ error: 'Workspace access required.' }, 401);
@@ -82,6 +83,21 @@ async function handle(request: Request, env: Env) {
     'SELECT 1 FROM workspaces WHERE id = ? AND token_hash = ? AND expires_at > ?',
   ).bind(id, await hash(token), Date.now()).first();
   if (!allowed) return json({ error: 'Workspace access is invalid or expired.' }, 403);
+
+  if (route?.[2] === 'history') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
+    if (route[3]) {
+      const row = await env.DB.prepare(
+        'SELECT revision, snapshot FROM revisions WHERE workspace_id = ? AND revision = ?',
+      ).bind(id, Number(route[3])).first<RevisionRow>();
+      return row ? json(decode(row)) : json({ error: 'Revision not found.' }, 404);
+    }
+    const history = await env.DB.prepare(`
+      SELECT revision, json_extract(snapshot, '$.title') AS title, json_extract(snapshot, '$.step') AS step
+      FROM revisions WHERE workspace_id = ? ORDER BY revision DESC LIMIT 15
+    `).bind(id).all();
+    return json(history.results);
+  }
 
   if (request.method === 'GET') {
     const row = await latest(env.DB, id);
@@ -94,6 +110,7 @@ async function handle(request: Request, env: Env) {
   }
   const update = await readBody(request);
   if (!update || !Number.isSafeInteger(update.baseRevision) || update.baseRevision < 1
+    || update.baseRevision >= Number.MAX_SAFE_INTEGER
     || typeof update.mutationId !== 'string' || !idPattern.test(update.mutationId)
     || !validSnapshot(update.snapshot)) {
     return json({ error: 'Invalid workspace update.' }, 400);
@@ -112,7 +129,13 @@ async function handle(request: Request, env: Env) {
   const receipt = await env.DB.prepare(
     'SELECT revision, snapshot FROM revisions WHERE workspace_id = ? AND mutation_id = ?',
   ).bind(id, update.mutationId).first<RevisionRow>();
-  if (receipt) return json(decode(receipt));
+  if (receipt) {
+    const previous = decode(receipt);
+    if (previous.revision !== update.baseRevision + 1 || !sameSnapshot(previous.snapshot, update.snapshot)) {
+      return json({ error: 'This update identifier is already tied to a different edit.' }, 422);
+    }
+    return json(previous);
+  }
 
   const current = await latest(env.DB, id);
   return current ? json(decode(current), 409) : json({ error: 'Workspace not found.' }, 404);

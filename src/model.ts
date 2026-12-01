@@ -31,7 +31,7 @@ export const initial: Snapshot = {
 
 export type Field = keyof Snapshot;
 export type Remote = { revision: number; snapshot: Snapshot };
-export type Conflict = { field: Field; local: string; remote: string };
+export type Conflict = { field: Field; local: string; remote: string; source?: 'handoff' };
 export const fields = Object.keys(initial) as Field[];
 export const maxText = 1000;
 

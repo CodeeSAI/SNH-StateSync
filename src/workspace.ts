@@ -1,6 +1,7 @@
 import {
   initial, mergeSnapshots, sameSnapshot, type Conflict, type Field, type Remote, type Snapshot,
 } from './model.ts';
+import { applyCheckpoint, type Checkpoint } from './checkpoint.ts';
 
 type Pending = { baseRevision: number; mutationId: string; snapshot: Snapshot };
 type Workspace = {
@@ -10,6 +11,7 @@ type Workspace = {
   draft: Snapshot;
   pending?: Pending;
   conflicts: Conflict[];
+  updatedAt?: number;
 };
 type View = {
   workspace?: Workspace;
@@ -18,6 +20,7 @@ type View = {
   saved: boolean;
   error: string;
   online: boolean;
+  readOnly: boolean;
 };
 
 function openStorage() {
@@ -75,10 +78,42 @@ async function responseError(response: Response) {
 export const handoffLink = ({ id, token }: Workspace) =>
   `${location.origin}${workspacePath(id)}#key=${token}`;
 
+export type HistoryEntry = Pick<Remote, 'revision'> & Pick<Snapshot, 'title' | 'step'>;
+
+type Access = Pick<Workspace, 'id' | 'token'>;
+
+export async function workspaceHistory(workspace: Access, signal: AbortSignal): Promise<HistoryEntry[]> {
+  const response = await fetch(`${apiPath(workspace.id)}/history`, { headers: credentials(workspace.token), signal });
+  if (!response.ok) throw new Error(await responseError(response));
+  return response.json();
+}
+
+export async function workspaceRevision(workspace: Access, revision: number, signal: AbortSignal): Promise<Remote> {
+  const response = await fetch(`${apiPath(workspace.id)}/history/${revision}`, { headers: credentials(workspace.token), signal });
+  if (!response.ok) throw new Error(await responseError(response));
+  return response.json();
+}
+
+export async function recentReviews() {
+  const db = await database();
+  return new Promise<{ id: string; title: string; step: Snapshot['step'] }[]>((resolve, reject) => {
+    const request = db.transaction('workspaces').objectStore('workspaces').getAll();
+    request.onsuccess = () => resolve((request.result as Workspace[])
+      .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
+      .map(({ id, draft }) => ({ id, title: draft.title, step: draft.step })));
+    request.onerror = () => reject(request.error);
+  });
+}
+
 export function createWorkspaceController() {
-  let view: View = { loading: true, syncing: false, saved: true, error: '', online: navigator.onLine };
+  let view: View = {
+    loading: true, syncing: false, saved: true, error: '', online: navigator.onLine, readOnly: false,
+  };
   let queue = Promise.resolve();
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let releaseTab: (() => void) | undefined;
+  let takingTab = false;
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('resumepoint-workspaces') : undefined;
   const listeners = new Set<() => void>();
   const update = (changes: Partial<View>) => {
     view = { ...view, ...changes };
@@ -86,8 +121,12 @@ export function createWorkspaceController() {
   };
 
   function save(workspace: Workspace) {
+    workspace = { ...workspace, updatedAt: Date.now() };
     update({ workspace, saved: false });
-    const write = queue.then(() => persist(workspace));
+    const write = queue.then(async () => {
+      await persist(workspace);
+      channel?.postMessage(workspace.id);
+    });
     queue = write.catch(() => undefined);
     void write.then(() => {
       if (view.workspace === workspace) update({ saved: true });
@@ -95,6 +134,44 @@ export function createWorkspaceController() {
       if (view.workspace === workspace) update({ error: 'Browser storage is unavailable. Keep this tab open.' });
     });
     return write;
+  }
+
+  async function enableEditing(seed: Workspace, saveNew: boolean) {
+    const saved = await stored(seed.id);
+    if (!saved && saveNew) await save(seed);
+    update({ workspace: saved ?? seed, readOnly: false, error: '' });
+  }
+
+  async function takeEditing(seed: Workspace, saveNew = false) {
+    if (takingTab || releaseTab) return;
+    takingTab = true;
+    try {
+      if (!navigator.locks) {
+        await enableEditing(seed, saveNew);
+        return;
+      }
+      await new Promise<void>((resolve, reject) => {
+        void navigator.locks.request(`resumepoint:${seed.id}`, { ifAvailable: true }, async lock => {
+          if (!lock) {
+            const existing = await stored(seed.id);
+            update({ workspace: existing ?? seed, readOnly: true });
+            resolve();
+            return;
+          }
+          try {
+            await enableEditing(seed, saveNew);
+            await new Promise<void>(release => {
+              releaseTab = release;
+              resolve();
+            });
+          } catch (error) {
+            reject(error);
+          }
+        }).catch(reject);
+      });
+    } finally {
+      takingTab = false;
+    }
   }
 
   function scheduleSync() {
@@ -109,11 +186,12 @@ export function createWorkspaceController() {
 
   async function sync(pull: boolean) {
     const current = view.workspace;
-    if (!current || view.syncing || !view.online || current.conflicts.length) return;
+    if (!current || view.readOnly || view.syncing || !view.online || current.conflicts.length) return;
     if (!pull && !current.pending && sameSnapshot(current.draft, current.base.snapshot)) return;
     update({ syncing: true, error: '' });
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
+        if (view.readOnly) break;
         let workspace = view.workspace!;
         if (workspace.conflicts.length) break;
         if (!workspace.pending && sameSnapshot(workspace.draft, workspace.base.snapshot)) {
@@ -123,6 +201,7 @@ export function createWorkspaceController() {
           });
           if (!response.ok) throw new Error(await responseError(response));
           const remote: Remote = await response.json();
+          if (view.readOnly) break;
           workspace = view.workspace!;
           if (remote.revision > workspace.base.revision) await acceptRemote(workspace, remote, workspace.base.snapshot);
           if (sameSnapshot(view.workspace!.draft, view.workspace!.base.snapshot)) break;
@@ -141,6 +220,7 @@ export function createWorkspaceController() {
         });
         if (!response.ok && response.status !== 409) throw new Error(await responseError(response));
         const remote: Remote = await response.json();
+        if (view.readOnly) break;
         workspace = view.workspace!;
         await acceptRemote(workspace, remote, response.ok ? pending.snapshot : workspace.base.snapshot);
         pull = false;
@@ -151,7 +231,7 @@ export function createWorkspaceController() {
     } finally {
       update({ syncing: false });
       const latest = view.workspace;
-      if (latest && !view.error && !latest.conflicts.length
+      if (latest && !view.readOnly && !view.error && !latest.conflicts.length
         && !sameSnapshot(latest.draft, latest.base.snapshot)) scheduleSync();
     }
   }
@@ -163,14 +243,14 @@ export function createWorkspaceController() {
       const local = await stored(id);
       const key = new URLSearchParams(location.hash.slice(1)).get('key');
       if (local && (!key || key === local.token)) {
-        update({ workspace: local });
+        await takeEditing(local);
         if (key) history.replaceState(null, '', workspacePath(id));
         void sync(true);
       } else if (key && /^[a-f0-9]{64}$/.test(key)) {
         const response = await fetch(apiPath(id), { headers: credentials(key), cache: 'no-store' });
         if (!response.ok) throw new Error(await responseError(response));
         const base: Remote = await response.json();
-        await save({ id, token: key, base, draft: base.snapshot, conflicts: [] });
+        await takeEditing({ id, token: key, base, draft: base.snapshot, conflicts: [] }, true);
         history.replaceState(null, '', workspacePath(id));
       } else {
         throw new Error('Open the private handoff link to access this workspace.');
@@ -190,7 +270,7 @@ export function createWorkspaceController() {
       if (!response.ok) throw new Error(await responseError(response));
       const { id, token, remote: base }: { id: string; token: string; remote: Remote } = await response.json();
       history.replaceState(null, '', workspacePath(id));
-      await save({ id, token, base, draft: { ...initial }, conflicts: [] });
+      await takeEditing({ id, token, base, draft: { ...initial }, conflicts: [] }, true);
     } catch (error) {
       update({ error: error instanceof TypeError ? 'Connect to the internet to create a workspace.'
         : error instanceof Error ? error.message : 'The workspace could not be created.' });
@@ -201,14 +281,14 @@ export function createWorkspaceController() {
 
   function edit(changes: Partial<Snapshot>) {
     const workspace = view.workspace;
-    if (!workspace || workspace.conflicts.length) return;
+    if (!workspace || view.readOnly || workspace.conflicts.length) return;
     void save({ ...workspace, draft: { ...workspace.draft, ...changes } }).catch(() => {});
     if (view.online) scheduleSync();
   }
 
   function resolve(values: Partial<Record<Field, string>>) {
     const workspace = view.workspace;
-    if (!workspace?.conflicts.length) return;
+    if (!workspace?.conflicts.length || view.readOnly) return;
     const draft = { ...workspace.draft };
     for (const conflict of workspace.conflicts) {
       const value = values[conflict.field];
@@ -216,6 +296,42 @@ export function createWorkspaceController() {
       Object.assign(draft, { [conflict.field]: value });
     }
     void save({ ...workspace, draft, conflicts: [] }).then(() => sync(true), () => {});
+  }
+
+  async function importCheckpoint(checkpoint: Checkpoint) {
+    const workspace = view.workspace;
+    if (!workspace || workspace.id !== checkpoint.workspaceId || view.readOnly) throw new Error('Open the matching workspace in its editing tab.');
+    if (view.syncing || workspace.conflicts.length) throw new Error('Finish syncing or resolve the current conflicts before importing.');
+    const { snapshot, conflicts } = applyCheckpoint(workspace.draft, checkpoint);
+    await save({ ...workspace, draft: snapshot, conflicts });
+    if (!conflicts.length && view.online) scheduleSync();
+  }
+
+  if (channel) channel.onmessage = ({ data }) => {
+    if (!view.readOnly || view.workspace?.id !== data) return;
+    void stored(data).then(workspace => {
+      if (workspace && view.readOnly && view.workspace?.id === data) update({ workspace });
+    }, () => {});
+  };
+  window.addEventListener('pagehide', () => {
+    if (!releaseTab) return;
+    const release = releaseTab;
+    releaseTab = undefined;
+    update({ readOnly: true });
+    void queue.then(release);
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && view.workspace) void editInThisTab();
+  });
+  async function editInThisTab() {
+    if (!view.workspace || !view.readOnly) return;
+    try {
+      await takeEditing(view.workspace);
+      if (view.readOnly) update({ error: 'Close the other editing tab, then try again.' });
+      else void sync(true);
+    } catch {
+      update({ error: 'This tab could not open the local draft for editing.' });
+    }
   }
 
   window.addEventListener('offline', () => update({ online: false }));
@@ -234,6 +350,6 @@ export function createWorkspaceController() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    initialize, create, edit, resolve, sync: () => sync(true),
+    initialize, create, edit, resolve, importCheckpoint, editInThisTab, sync: () => sync(true),
   };
 }

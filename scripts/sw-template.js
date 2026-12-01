@@ -2,7 +2,7 @@ const appCache = 'resumepoint-shell-__CACHE_VERSION__';
 const appFiles = /* __APP_ASSETS__ */ [];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(appCache).then(cache => cache.addAll(appFiles)));
+  event.waitUntil(caches.open(appCache).then(cache => cache.addAll(appFiles)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -21,8 +21,7 @@ self.addEventListener('fetch', event => {
     }));
     return;
   }
-  if (appFiles.includes(url.pathname)) {
-    event.respondWith(caches.open(appCache).then(async cache =>
-      await cache.match(url.pathname) ?? fetch(event.request)));
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(caches.match(url.pathname).then(response => response ?? fetch(event.request)));
   }
 });

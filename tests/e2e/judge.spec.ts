@@ -12,7 +12,7 @@ test('a reviewer can recover offline, switch devices, and resolve a conflicting 
     await first.getByRole('button', { name: 'Open checklist' }).click();
     await first.getByLabel('Draft note').fill('Payment opens on desktop.');
     await expect(first.getByRole('status')).toHaveText('Synced across devices');
-    await first.getByRole('button', { name: 'Handoff link' }).click();
+    await first.getByRole('button', { name: 'Handoff', exact: true }).click();
     const link = await first.getByLabel('Private link').inputValue();
     await second.goto(link);
     await expect(second.getByRole('heading', { name: 'Checkout and payment' })).toBeVisible();

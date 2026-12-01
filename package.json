@@ -1,5 +1,5 @@
 {
-  "name": "resumepoint",
+  "name": "draftlatch",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,8 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "qr-scanner": "^1.4.2",
+    "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
@@ -19,6 +21,7 @@
     "@cloudflare/vite-plugin": "^1.15.0",
     "@cloudflare/workers-types": "^5.20261129.1",
     "@playwright/test": "^1.65.1",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.0",
