@@ -1,6 +1,6 @@
-# ResumePoint
+# DraftLatch
 
-ResumePoint is a release-readiness workspace for **SNH’26 Web Development · SNH-WD-01 StateSync Web**. Start a release review, work through its checks, record a sign-off, and resume the exact review step and selected check later or on another device.
+DraftLatch is a release-readiness workspace for **SNH’26 Web Development · SNH-WD-01 StateSync Web**. Start a release review, work through its checks, record a sign-off, and resume the exact review step and selected check later or on another device.
 
 ## Run locally
 
@@ -21,10 +21,12 @@ To test a deployment, set `RESUMEPOINT_TEST_URL` to its HTTPS address before run
 ## Try the judge flow
 
 1. Select **Create demo workspace**, open **Checklist**, and choose **Checkout and payment**. Add a draft note and wait for **Synced across devices**.
-2. Copy **Handoff link** into a second browser profile or a phone. It should open the same step, check, and note.
+2. Open **Handoff** and copy the private link into a second browser profile or a phone. It should open the same step, check, and note.
 3. Disconnect the first browser. Change its note and set the result to **Failed**. Wait for **Saved on this device**, then reload. The changes should survive locally. For an initial offline trial, let the service worker install before disconnecting.
 4. While the first browser is offline, edit the same note in the second browser. Let it sync. Reconnect the first browser. Select a note under **Resolve conflicting edits** and save. The independent change to the result should survive as well.
 5. Select **Sync now** in the second browser and verify both show the chosen note and the same synced revision. Open the workspace URL without its key in a fresh browser profile to verify the private workspace stays inaccessible.
+6. With both devices already paired and offline, open **Handoff → Send offline** on one device and **Handoff → Receive offline** on the other. Scan the QR code, select a QR image, or import the checkpoint file. Preview the changes and select **Resume here**.
+7. Open **History** to preview an earlier synced revision. Restoring it creates a new draft and preserves its original revision.
 
 ## Architecture
 
@@ -39,7 +41,9 @@ flowchart LR
 
 The browser stores working context and content locally before pushing. The Worker checks the workspace key and accepts a write only when its base revision is still current. Each accepted revision records a mutation ID, so replaying a write whose response was lost returns the original receipt. A three-way comparison merges edits to different fields. Divergent edits to the same field require an explicit choice.
 
-First-time access on another device needs an internet connection. Offline edits become available on another device after reconnecting and syncing. The service worker caches app files. Private snapshots are kept in IndexedDB and retrieved through authenticated API calls.
+First-time access on another device needs an internet connection. After pairing, the devices can transfer pending edits directly through a QR code or checkpoint file. The receiving device validates the workspace, restores the review position, and asks for a choice when a local field differs. Checkpoints contain draft changes and should be treated as private. The service worker caches app files. Private snapshots are kept in IndexedDB and retrieved through authenticated API calls.
+
+When the browser supports Web Locks, one tab edits a local copy at a time. Other tabs show the stored draft and can take over after the active editor closes. Separate browser profiles and devices continue to reconcile changes through the Worker.
 
 Each demo workspace has a random ID and a 21-day access key. The handoff link carries that key in a URL fragment. The app stores it on authorized devices and sends it in an authorization header. D1 stores only the key hash. Use demo data and share the link only with someone who should be able to edit.
 
