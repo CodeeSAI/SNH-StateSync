@@ -1,6 +1,6 @@
 import { initial, validSnapshot, type Remote } from '../src/model.ts';
 
-type Env = { DB: D1Database };
+type Env = { DB: D1Database; WRITE_LIMIT: RateLimit };
 type RevisionRow = { revision: number; snapshot: string };
 const keyPattern = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-f0-9-]{36}$/;
@@ -59,6 +59,10 @@ async function handle(request: Request, env: Env) {
   }
 
   if (request.method === 'POST' && url.pathname === '/api/workspaces') {
+    const client = request.headers.get('CF-Connecting-IP') ?? 'local';
+    if (!(await env.WRITE_LIMIT.limit({ key: `create:${client}` })).success) {
+      return json({ error: 'Too many new workspaces. Try again in a minute.' }, 429);
+    }
     const id = crypto.randomUUID();
     const token = Array.from(crypto.getRandomValues(new Uint8Array(32)),
       byte => byte.toString(16).padStart(2, '0')).join('');
@@ -85,6 +89,9 @@ async function handle(request: Request, env: Env) {
   }
 
   if (request.method !== 'PUT') return json({ error: 'Method not allowed.' }, 405);
+  if (!(await env.WRITE_LIMIT.limit({ key: `update:${id}` })).success) {
+    return json({ error: 'Sync is paused briefly. Your pending draft stays on this device.' }, 429);
+  }
   const update = await readBody(request);
   if (!update || !Number.isSafeInteger(update.baseRevision) || update.baseRevision < 1
     || typeof update.mutationId !== 'string' || !idPattern.test(update.mutationId)
