@@ -1,0 +1,122 @@
+import { initial, validSnapshot, type Remote } from '../src/model.ts';
+
+type Env = { DB: D1Database };
+type RevisionRow = { revision: number; snapshot: string };
+const keyPattern = /^[a-f0-9]{64}$/;
+const idPattern = /^[a-f0-9-]{36}$/;
+const ttl = 21 * 24 * 60 * 60 * 1000;
+const maxBodyBytes = 32 * 1024;
+
+function json(data: unknown, status = 200) {
+  return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+function decode(row: RevisionRow): Remote {
+  return { revision: row.revision, snapshot: JSON.parse(row.snapshot) };
+}
+
+async function hash(token: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function readBody(request: Request) {
+  if (!request.body || !request.headers.get('Content-Type')?.startsWith('application/json')) {
+    return null;
+  }
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let length = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return JSON.parse(text + decoder.decode());
+      length += value.byteLength;
+      if (length > maxBodyBytes) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function latest(db: D1Database, id: string) {
+  return db.prepare(
+    'SELECT revision, snapshot FROM revisions WHERE workspace_id = ? ORDER BY revision DESC LIMIT 1',
+  ).bind(id).first<RevisionRow>();
+}
+
+async function handle(request: Request, env: Env) {
+  const url = new URL(request.url);
+  if (request.headers.has('Origin') && request.headers.get('Origin') !== url.origin) {
+    return json({ error: 'Origin not allowed.' }, 403);
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/workspaces') {
+    const id = crypto.randomUUID();
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(32)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').bind(id, await hash(token), Date.now() + ttl),
+      env.DB.prepare('INSERT INTO revisions VALUES (?, 1, ?, ?)').bind(id, crypto.randomUUID(), JSON.stringify(initial)),
+    ]);
+    return json({ id, token, remote: { revision: 1, snapshot: initial } }, 201);
+  }
+
+  const id = url.pathname.match(/^\/api\/workspaces\/([^/]+)$/)?.[1];
+  if (!id || !idPattern.test(id)) return json({ error: 'Workspace not found.' }, 404);
+  const token = request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]+)$/)?.[1];
+  if (!token || !keyPattern.test(token)) return json({ error: 'Workspace access required.' }, 401);
+
+  const allowed = await env.DB.prepare(
+    'SELECT 1 FROM workspaces WHERE id = ? AND token_hash = ? AND expires_at > ?',
+  ).bind(id, await hash(token), Date.now()).first();
+  if (!allowed) return json({ error: 'Workspace access is invalid or expired.' }, 403);
+
+  if (request.method === 'GET') {
+    const row = await latest(env.DB, id);
+    return row ? json(decode(row)) : json({ error: 'Workspace not found.' }, 404);
+  }
+
+  if (request.method !== 'PUT') return json({ error: 'Method not allowed.' }, 405);
+  const update = await readBody(request);
+  if (!update || !Number.isSafeInteger(update.baseRevision) || update.baseRevision < 1
+    || typeof update.mutationId !== 'string' || !idPattern.test(update.mutationId)
+    || !validSnapshot(update.snapshot)) {
+    return json({ error: 'Invalid workspace update.' }, 400);
+  }
+
+  const inserted = await env.DB.prepare(`
+    INSERT INTO revisions (workspace_id, revision, mutation_id, snapshot)
+    SELECT ?, ?, ?, ?
+    WHERE (SELECT MAX(revision) FROM revisions WHERE workspace_id = ?) = ?
+    ON CONFLICT DO NOTHING
+    RETURNING revision, snapshot
+  `).bind(id, update.baseRevision + 1, update.mutationId, JSON.stringify(update.snapshot),
+    id, update.baseRevision).first<RevisionRow>();
+  if (inserted) return json(decode(inserted));
+
+  const receipt = await env.DB.prepare(
+    'SELECT revision, snapshot FROM revisions WHERE workspace_id = ? AND mutation_id = ?',
+  ).bind(id, update.mutationId).first<RevisionRow>();
+  if (receipt) return json(decode(receipt));
+
+  const current = await latest(env.DB, id);
+  return current ? json(decode(current), 409) : json({ error: 'Workspace not found.' }, 404);
+}
+
+export default {
+  async fetch(request: Request, env: Env) {
+    try {
+      return await handle(request, env);
+    } catch {
+      return json({ error: 'Sync is temporarily unavailable. Your local draft can still be edited.' }, 503);
+    }
+  },
+} satisfies ExportedHandler<Env>;
