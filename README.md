@@ -16,6 +16,7 @@ npm run preview
 Open the Local URL printed by Vite. Use the built preview for offline reload tests because the production build generates the service worker. Run `npm run dev` for ordinary frontend development and `npm test` for model and API tests.
 
 After applying the local migration and building, run `npx playwright install chromium` once and `npm run test:e2e` to run the judge flow in isolated browser profiles.
+To test a deployment, set `RESUMEPOINT_TEST_URL` to its HTTPS address before running the same test.
 
 ## Try the judge flow
 
