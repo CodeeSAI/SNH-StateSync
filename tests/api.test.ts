@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import worker from '../worker/index.ts';
 import { keyHash, viewerKeyFromHash } from '../src/access.ts';
+import { startingReview } from '../src/model.ts';
 
 function setup() {
   const database = new DatabaseSync(':memory:');
@@ -77,6 +78,21 @@ test('protects workspaces and rejects stale writes without losing accepted updat
     assert.deepEqual(history.map((entry: { revision: number }) => entry.revision), [3, 2, 1]);
     const original = await (await request(`${path}/history/1`, { headers })).json();
     assert.deepEqual(original, remote);
+  } finally {
+    database.close();
+  }
+});
+
+test('workspace creation loads a configured template and rejects unknown templates', async () => {
+  const { request, database } = setup();
+  try {
+    const create = (template: string) => request('', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template }),
+    });
+    const selected = await create('accessibility');
+    assert.equal(selected.status, 201);
+    assert.deepEqual((await selected.json()).remote.snapshot, startingReview('accessibility'));
+    assert.equal((await create('unknown-template')).status, 400);
   } finally {
     database.close();
   }

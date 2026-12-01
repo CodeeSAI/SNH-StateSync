@@ -12,7 +12,7 @@ Use Node.js 24 and npm.
 
 ```sh
 npm ci
-npx wrangler d1 migrations apply resumepoint --local
+npx wrangler d1 migrations apply DB --local
 npm run build
 npm run preview
 ```
@@ -31,14 +31,19 @@ To test a deployment, set `RESUMEPOINT_TEST_URL` to its HTTPS address before run
 5. Select **More → Check for updates** on the second browser. Verify both show the chosen note. Open the review URL without its key in a fresh browser profile and verify it asks for the private link.
 6. With both devices already paired and offline, choose **Use another device → Transfer without internet** on both. Select **Send offline** on one and **Receive offline** on the other. Scan the QR code or pick a file, preview the changes, and select **Resume here**.
 7. Use **More → Past saves** to preview an earlier saved revision. Restoring it creates a new draft and preserves the original saves.
+8. Open **Review board** to edit statuses and reorder checks. Open the link in another profile to recover the board. On the first device, select **Pause sync**, edit a note, and reload. Select **Resume sync** to publish the queued changes.
 
 ### Show the recovered state
 
-Open **Recovery proof** on each device. It shows the locally saved draft, the last online revision, and whether this device opened from a local draft, a link, or an offline transfer.
+Open **Recovery proof** on each device. It shows the locally saved draft, the last online revision, the workspace layout, scroll position, and whether the device opened from a local draft, a link, or an offline transfer.
 
 1. Select part of a note on the laptop and wait for **Saved online**. Open the edit link on a second device. The same check and text selection are restored. **Jump to saved edit** focuses the corresponding field.
 2. Open **Finish review** and enter a time per remaining check. Choose a decision and write a final note. Leave the decision in draft. The second device recovers both the calculated estimate and the unfinished decision.
 3. Choose **View only** under **Use another device**. The new link opens the same saved review. Editing and restoring earlier saves require an edit link.
+
+### Configuration
+
+Project metadata, contributor credit, starter templates, and the default workspace lifetime come from [config/project.json](config/project.json). Review names, checklist names and instructions, order, board status, and layout belong to the saved workspace. Fixed check IDs keep earlier saves and signed transfers readable when the displayed names change.
 
 ## Architecture
 
@@ -68,11 +73,12 @@ npx wrangler login
 npx wrangler d1 create resumepoint
 ```
 
-Replace the placeholder `database_id` in `wrangler.jsonc` with the ID returned by Cloudflare, then deploy:
+Set `DRAFTLATCH_D1_DATABASE_ID` to the database UUID from Cloudflare. When your login has several accounts, also set `CLOUDFLARE_ACCOUNT_ID`. The release command applies pending migrations to that database and deploys the built Worker.
 
 ```sh
-npx wrangler d1 migrations apply resumepoint --remote
 npm run deploy
 ```
 
 Cloudflare Free includes 100,000 dynamic Worker requests per day. D1 Free includes 5 million row reads and 100,000 row writes per day, with a 500 MB limit per database. Drafts persist locally if the API becomes unavailable. See [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/).
+
+The workspace navigation and board take visual cues from Diki Ramdani’s [project dashboard](https://dribbble.com/shots/26714589-Project-Management-Dashboard-Saas), and the saved revisions take cues from Jeremy Blaze’s [activity timeline](https://dribbble.com/shots/26274293-Version-History-with-Activity-Timeline). Inter and Manrope are served from the app and available offline.
