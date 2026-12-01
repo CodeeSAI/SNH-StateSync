@@ -15,6 +15,7 @@ test('another device restores exact editing context, a draft decision, estimate,
     await note.fill('Check the payment button again.');
     await note.press('Home');
     for (let i = 0; i < 5; i++) await note.press('Shift+ArrowRight');
+    await first.getByText('More', { exact: true }).click();
     await first.getByRole('button', { name: 'Recovery proof' }).click();
     await expect(first.getByText(/selection 0–5/)).toBeVisible();
     await expect(first.getByRole('status')).toHaveText('Saved online');
@@ -26,12 +27,14 @@ test('another device restores exact editing context, a draft decision, estimate,
     await expect.poll(() => restoredNote.evaluate((node: HTMLTextAreaElement) => [
       node.selectionStart, node.selectionEnd,
     ])).toEqual([0, 5]);
+    await second.getByText('More', { exact: true }).click();
     await second.getByRole('button', { name: 'Recovery proof' }).click();
     await expect(second.getByText('Recovered from another device’s online save')).toBeVisible();
     await second.getByRole('button', { name: 'Jump to saved edit' }).click();
     await expect(restoredNote).toBeFocused();
 
     await first.getByRole('button', { name: 'Finish review' }).click();
+    await first.getByText(/Estimated time left:|Estimate time left/).click();
     await first.getByRole('spinbutton', { name: 'Minutes per remaining check' }).fill('12');
     await first.getByRole('radio', { name: 'Fix issues first' }).check();
     await first.getByRole('textbox', { name: /Final note/ }).fill('Wait for the next payment test.');

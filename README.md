@@ -31,14 +31,14 @@ To test a deployment, set `RESUMEPOINT_TEST_URL` to its HTTPS address before run
 5. Select **More → Check for updates** on the second browser. Verify both show the chosen note. Open the review URL without its key in a fresh browser profile and verify it asks for the private link.
 6. With both devices already paired and offline, choose **Use another device → Transfer without internet** on both. Select **Send offline** on one and **Receive offline** on the other. Scan the QR code or pick a file, preview the changes, and select **Resume here**.
 7. Use **More → Past saves** to preview an earlier saved revision. Restoring it creates a new draft and preserves the original saves.
-8. Open **Review board** to edit statuses and reorder checks. Open the link in another profile to recover the board. On the first device, select **Pause sync**, edit a note, and reload. Select **Resume sync** to publish the queued changes.
+8. Open **More → Review board** to edit statuses and reorder checks. Open the link in another profile to recover the board. On the first device, select **More → Pause sync**, edit a note, and reload. Select **Resume sync** to publish the queued changes.
 
 ### Show the recovered state
 
-Open **Recovery proof** on each device. It shows the locally saved draft, the last online revision, the workspace layout, scroll position, and whether the device opened from a local draft, a link, or an offline transfer.
+Open **More → Recovery proof** on each device. It shows the locally saved draft, the last online revision, the workspace layout, scroll position, and whether the device opened from a local draft, a link, or an offline transfer.
 
 1. Select part of a note on the laptop and wait for **Saved online**. Open the edit link on a second device. The same check and text selection are restored. **Jump to saved edit** focuses the corresponding field.
-2. Open **Finish review** and enter a time per remaining check. Choose a decision and write a final note. Leave the decision in draft. The second device recovers both the calculated estimate and the unfinished decision.
+2. Open **Finish review**, expand **Estimated time left**, and enter a time per remaining check. Choose a decision and write a final note. Leave the decision in draft. The second device recovers both the calculated estimate and the unfinished decision.
 3. Choose **View only** under **Use another device**. The new link opens the same saved review. Editing and restoring earlier saves require an edit link.
 
 ### Configuration

@@ -1,9 +1,41 @@
 import { expect, test } from '@playwright/test';
 
+test('home gives the latest review one resume link and keeps earlier reviews accessible', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('Choose a review template')).toBeHidden();
+  await page.getByRole('button', { name: 'Start a sample review' }).click();
+  await page.getByRole('button', { name: 'Next check' }).click();
+  await expect(page.getByRole('status')).toHaveText('Saved online');
+  const earlier = new URL(page.url()).pathname;
+
+  await page.getByRole('link', { name: 'DraftLatch home' }).click();
+  await expect(page.getByRole('link', { name: 'Resume review' })).toHaveAttribute('href', earlier);
+  await page.getByRole('button', { name: 'Start a sample review' }).click();
+  const note = page.getByRole('textbox', { name: /What did you notice/ });
+  await note.fill('Resume this review first.');
+  await expect(page.getByRole('status')).toHaveText('Saved online');
+  const latest = new URL(page.url()).pathname;
+
+  await page.getByRole('link', { name: 'DraftLatch home' }).click();
+  const resume = page.getByRole('link', { name: 'Resume review' });
+  await expect(resume).toHaveAttribute('href', latest);
+  await expect(page.getByRole('link', { name: /Storefront release/ })).toHaveCount(0);
+  await resume.click();
+  await expect(note).toHaveValue('Resume this review first.');
+
+  await page.getByRole('link', { name: 'DraftLatch home' }).click();
+  await page.getByText(/Earlier reviews/).click();
+  const oldReview = page.getByRole('link', { name: /Storefront release/ });
+  await expect(oldReview).toHaveAttribute('href', earlier);
+  await oldReview.click();
+  await expect(page.getByRole('heading', { name: 'Place a test order' })).toBeVisible();
+});
+
 test('a second device recovers the selected template, custom check, board order, and a paused draft', async ({ browser, page }) => {
   const tablet = await browser.newContext({ viewport: { width: 840, height: 720 } });
   try {
     await page.goto('/');
+    await page.getByText('Choose a template', { exact: true }).click();
     await page.getByLabel('Choose a review template').selectOption('accessibility');
     await expect(page.getByRole('heading', { name: 'Accessibility review' })).toBeVisible();
     await page.getByRole('button', { name: 'Start a sample review' }).click();
@@ -13,6 +45,7 @@ test('a second device recovers the selected template, custom check, board order,
     await page.getByText('Edit checklist names and instructions', { exact: true }).click();
     await page.getByRole('textbox', { name: 'Check name', exact: true }).first().fill('Verify text at 200%');
     await page.getByRole('textbox', { name: 'Instructions', exact: true }).first().fill('Confirm no important content is clipped.');
+    await page.getByText('More', { exact: true }).click();
     await page.getByRole('button', { name: 'Review board' }).click();
     const todo = page.getByRole('region', { name: 'To do', exact: true });
     await page.getByRole('button', { name: 'Move Verify text at 200% later' }).click();
@@ -27,6 +60,7 @@ test('a second device recovers the selected template, custom check, board order,
     await expect(other.getByRole('region', { name: 'To do', exact: true }).locator('.board-title').first()).toHaveText('Check form errors');
     await expect(other.getByRole('region', { name: 'Needs fixing', exact: true })).toContainText('Check touch controls');
 
+    await page.getByText('More', { exact: true }).click();
     await page.getByRole('button', { name: 'Pause sync' }).click();
     await expect(page.getByRole('status')).toHaveText('Sync paused');
     await page.getByRole('button', { name: 'Verify text at 200%', exact: true }).click();
@@ -53,6 +87,7 @@ test('a renderer crash restores the saved offline draft and scroll position in t
   await page.setViewportSize({ width: 390, height: 540 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Start a sample review' }).click();
+  await page.getByText('More', { exact: true }).click();
   await page.getByRole('button', { name: 'Recovery proof' }).click();
   await page.getByRole('textbox', { name: /What did you notice/ }).fill('Recovered after the browser tab crashed.');
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
