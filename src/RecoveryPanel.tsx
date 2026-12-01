@@ -28,10 +28,10 @@ export function RecoveryPanel({ draft, base, saved, online, role, source, onJump
   const position = parseEditingPoint(draft.editingPoint);
   const waiting = fields.filter(field => draft[field] !== base.snapshot[field]).length;
   const estimate = remainingEstimate(draft);
-  const stepName = { Scope: 'Review details', Checklist: 'Website checks', 'Sign-off': 'Finish review' }[draft.step];
+  const stepName = { Scope: 'Review details', Checklist: 'Checklist', 'Sign-off': 'Finish review' }[draft.step];
   return <section className="recovery-panel" aria-labelledby="recovery-heading">
     <header>
-      <div><p className="proof-kicker">{project.challenge.id} · {project.challenge.name}</p><h2 id="recovery-heading">What {project.name} remembers</h2></div>
+      <h2 id="recovery-heading">What {project.name} remembers</h2>
       <span className={`pill ${online ? 'passed' : 'waiting'}`}><span className="status-dot" />{online ? 'Online' : 'Offline'}</span>
     </header>
     <ol className="proof-route" aria-label="Where this state is saved">
