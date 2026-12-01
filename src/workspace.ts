@@ -1,5 +1,5 @@
 import {
-  initial, mergeSnapshots, sameSnapshot, type Conflict, type Field, type Remote, type Snapshot,
+  mergeSnapshots, sameSnapshot, type Conflict, type Field, type Remote, type Snapshot,
 } from './model.ts';
 import { applyCheckpoint, type Checkpoint } from './checkpoint.ts';
 
@@ -131,7 +131,7 @@ export function createWorkspaceController() {
     void write.then(() => {
       if (view.workspace === workspace) update({ saved: true });
     }, () => {
-      if (view.workspace === workspace) update({ error: 'Browser storage is unavailable. Keep this tab open.' });
+      if (view.workspace === workspace) update({ error: 'This device could not save your changes. Keep this tab open.' });
     });
     return write;
   }
@@ -253,10 +253,10 @@ export function createWorkspaceController() {
         await takeEditing({ id, token: key, base, draft: base.snapshot, conflicts: [] }, true);
         history.replaceState(null, '', workspacePath(id));
       } else {
-        throw new Error('Open the private handoff link to access this workspace.');
+        throw new Error('Open your private link to continue this review.');
       }
     } catch (error) {
-      update({ error: error instanceof TypeError ? 'Connect to the internet to open this handoff link for the first time.'
+      update({ error: error instanceof TypeError ? 'Connect to the internet to open this private link for the first time.'
         : error instanceof Error ? error.message : 'This workspace could not be opened.' });
     } finally {
       update({ loading: false });
@@ -270,7 +270,7 @@ export function createWorkspaceController() {
       if (!response.ok) throw new Error(await responseError(response));
       const { id, token, remote: base }: { id: string; token: string; remote: Remote } = await response.json();
       history.replaceState(null, '', workspacePath(id));
-      await takeEditing({ id, token, base, draft: { ...initial }, conflicts: [] }, true);
+      await takeEditing({ id, token, base, draft: base.snapshot, conflicts: [] }, true);
     } catch (error) {
       update({ error: error instanceof TypeError ? 'Connect to the internet to create a workspace.'
         : error instanceof Error ? error.message : 'The workspace could not be created.' });

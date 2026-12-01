@@ -1,10 +1,10 @@
 export const steps = ['Scope', 'Checklist', 'Sign-off'] as const;
 export const statuses = ['Pending', 'Passed', 'Failed'] as const;
 export const checks = [
-  { id: 'login', name: 'Login and session', detail: 'Sign in and verify the session survives a reload.' },
-  { id: 'checkout', name: 'Checkout and payment', detail: 'Complete a sandbox checkout and verify the confirmation screen.' },
-  { id: 'mobile', name: 'Mobile layout', detail: 'Review navigation and key actions on a narrow screen.' },
-  { id: 'accessibility', name: 'Keyboard navigation', detail: 'Reach the main actions with the keyboard and confirm visible focus.' },
+  { id: 'login', name: 'Sign in', detail: 'Try signing in with a test account. Refresh the page and check that you’re still signed in.' },
+  { id: 'checkout', name: 'Place a test order', detail: 'Add an item to the cart and try checkout using a test payment. Look for an order confirmation.' },
+  { id: 'mobile', name: 'Use the site on a phone', detail: 'Open the site on a phone. Check that you can read the page, open the menu, and tap the main buttons.' },
+  { id: 'accessibility', name: 'Use the site with a keyboard', detail: 'Press Tab to move between links and buttons. Check that you can always see which one is selected.' },
 ] as const;
 
 type CheckId = typeof checks[number]['id'];
@@ -23,7 +23,7 @@ export type Snapshot = {
 } & Record<`${CheckId}Status`, Status> & Record<`${CheckId}Note`, string>;
 
 export const initial: Snapshot = {
-  title: 'Storefront release', scope: '', step: 'Scope', selected: 'checkout', filter: 'All',
+  title: 'Storefront release', scope: '', step: 'Checklist', selected: 'login', filter: 'All',
   decision: 'Undecided', signoff: '',
   loginStatus: 'Pending', loginNote: '', checkoutStatus: 'Pending', checkoutNote: '',
   mobileStatus: 'Pending', mobileNote: '', accessibilityStatus: 'Pending', accessibilityNote: '',

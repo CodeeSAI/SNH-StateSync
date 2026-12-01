@@ -45,8 +45,8 @@ export function HistoryPanel({ workspace, enabled, onRestore }: {
   }
 
   return <section className="handoff-panel history-panel" aria-labelledby="history-heading">
-    <div className="tool-heading"><h2 id="history-heading">Revision history</h2></div>
-    <p>Preview a synced checkpoint, then restore it as a new draft. Previous revisions remain available.</p>
+    <div className="tool-heading"><h2 id="history-heading">Past saves</h2></div>
+    <p>Open an earlier save to see what changed. You can bring it back and keep your other saves.</p>
     {error && <p className="error" role="alert">{error}</p>}
     {!entries && !error && <p>Loading revisions…</p>}
     {entries && <ul className="history-list">

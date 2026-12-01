@@ -20,13 +20,13 @@ To test a deployment, set `RESUMEPOINT_TEST_URL` to its HTTPS address before run
 
 ## Try the judge flow
 
-1. Select **Create demo workspace**, open **Checklist**, and choose **Checkout and payment**. Add a draft note and wait for **Synced across devices**.
-2. Open **Handoff** and copy the private link into a second browser profile or a phone. It should open the same step, check, and note.
-3. Disconnect the first browser. Change its note and set the result to **Failed**. Wait for **Saved on this device**, then reload. The changes should survive locally. For an initial offline trial, let the service worker install before disconnecting.
-4. While the first browser is offline, edit the same note in the second browser. Let it sync. Reconnect the first browser. Select a note under **Resolve conflicting edits** and save. The independent change to the result should survive as well.
-5. Select **Sync now** in the second browser and verify both show the chosen note and the same synced revision. Open the workspace URL without its key in a fresh browser profile to verify the private workspace stays inaccessible.
-6. With both devices already paired and offline, open **Handoff → Send offline** on one device and **Handoff → Receive offline** on the other. Scan the QR code, select a QR image, or import the checkpoint file. Preview the changes and select **Resume here**.
-7. Open **History** to preview an earlier synced revision. Restoring it creates a new draft and preserves its original revision.
+1. Select **Start a sample review**, then **Next check** to reach **Place a test order**. Add a note and wait for **Saved online**.
+2. Select **Use another device** and copy the private link into a second browser profile or a phone. It should open the same check and note.
+3. Disconnect the first browser. Change its note and choose **Needs fixing**. Wait for **Saved on this device**, then reload. For an initial offline trial, let the service worker install before disconnecting.
+4. While the first browser is offline, edit the same note in the second browser and wait for **Saved online**. Reconnect the first browser. Under **Which edit should we keep?**, pick a version and save. The independent change to the result should survive as well.
+5. Select **More → Check for updates** on the second browser. Verify both show the chosen note. Open the review URL without its key in a fresh browser profile and verify it asks for the private link.
+6. With both devices already paired and offline, choose **Use another device → Transfer without internet** on both. Select **Send offline** on one and **Receive offline** on the other. Scan the QR code or pick a file, preview the changes, and select **Resume here**.
+7. Use **More → Past saves** to preview an earlier saved revision. Restoring it creates a new draft and preserves the original saves.
 
 ## Architecture
 

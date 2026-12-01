@@ -7,29 +7,30 @@ test('paired devices exchange a real QR image and a checkpoint file while offlin
     const first = await laptop.newPage();
     const second = await phone.newPage();
     await first.goto(baseURL!);
-    await first.getByRole('button', { name: 'Create demo workspace' }).click();
-    await first.getByRole('button', { name: 'Open checklist' }).click();
-    await expect(first.getByRole('status')).toHaveText('Synced across devices');
-    await first.getByRole('button', { name: 'Handoff', exact: true }).click();
+    await first.getByRole('button', { name: 'Start a sample review' }).click();
+    await first.getByRole('button', { name: 'Next check', exact: true }).click();
+    await expect(first.getByRole('status')).toHaveText('Saved online');
+    await first.getByRole('button', { name: 'Use another device', exact: true }).click();
     await second.goto(await first.getByLabel('Private link').inputValue());
-    await expect(second.getByRole('heading', { name: 'Checkout and payment' })).toBeVisible();
+    await expect(second.getByRole('heading', { name: 'Place a test order' })).toBeVisible();
     await Promise.all([first, second].map(page => page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))));
     await Promise.all([laptop.setOffline(true), phone.setOffline(true)]);
 
-    await first.getByLabel('Draft note').fill('Arrived from the offline QR.');
-    await first.getByRole('combobox', { name: 'Result', exact: true }).selectOption('Passed');
-    await first.getByRole('button', { name: 'Send offline' }).click();
+    await first.getByRole('textbox', { name: /What did you notice/ }).fill('Arrived from the offline QR.');
+    await first.getByRole('radio', { name: 'Works', exact: true }).check();
+    await first.getByRole('button', { name: 'Transfer without internet' }).click();
     const qr = first.getByRole('img', { name: 'QR code for this offline checkpoint' });
     await expect(qr).toBeVisible();
     const qrData = (await qr.getAttribute('src'))!.split(',')[1];
 
-    await second.getByRole('button', { name: 'Handoff', exact: true }).click();
+    await second.getByRole('button', { name: 'Use another device', exact: true }).click();
+    await second.getByRole('button', { name: 'Transfer without internet' }).click();
     await second.getByRole('button', { name: 'Receive offline' }).click();
     await second.getByLabel('QR image').setInputFiles({ name: 'checkpoint.png', mimeType: 'image/png', buffer: Buffer.from(qrData, 'base64') });
-    await expect(second.getByRole('heading', { name: 'Checkpoint preview' })).toBeVisible();
+    await expect(second.getByRole('heading', { name: 'Changes to bring over' })).toBeVisible();
     await second.getByRole('button', { name: 'Resume here' }).click();
-    await expect(second.getByLabel('Draft note')).toHaveValue('Arrived from the offline QR.');
-    await expect(second.getByRole('combobox', { name: 'Result', exact: true })).toHaveValue('Passed');
+    await expect(second.getByRole('textbox', { name: /What did you notice/ })).toHaveValue('Arrived from the offline QR.');
+    await expect(second.getByRole('radio', { name: 'Works', exact: true })).toBeChecked();
 
     await second.evaluate(data => {
       Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
@@ -52,26 +53,28 @@ test('paired devices exchange a real QR image and a checkpoint file while offlin
         },
       });
     }, qrData);
-    await second.getByRole('button', { name: 'Handoff', exact: true }).click();
+    await second.getByRole('button', { name: 'Use another device', exact: true }).click();
+    await second.getByRole('button', { name: 'Transfer without internet' }).click();
     await second.getByRole('button', { name: 'Receive offline' }).click();
     await second.getByRole('button', { name: 'Scan with camera' }).click();
-    await expect(second.getByRole('heading', { name: 'Checkpoint preview' })).toBeVisible({ timeout: 15000 });
+    await expect(second.getByRole('heading', { name: 'Changes to bring over' })).toBeVisible({ timeout: 15000 });
     await second.getByRole('button', { name: 'Resume here' }).click();
 
-    await first.getByLabel('Draft note').fill('Arrived from the checkpoint file.');
+    await first.getByRole('textbox', { name: /What did you notice/ }).fill('Arrived from the checkpoint file.');
     const downloadEvent = first.waitForEvent('download');
     await first.getByRole('button', { name: 'Download checkpoint' }).click();
     const download = await downloadEvent;
-    await second.getByRole('button', { name: 'Handoff', exact: true }).click();
+    await second.getByRole('button', { name: 'Use another device', exact: true }).click();
+    await second.getByRole('button', { name: 'Transfer without internet' }).click();
     await second.getByRole('button', { name: 'Receive offline' }).click();
     await second.getByLabel('Checkpoint file').setInputFiles(await download.path());
     await second.getByRole('button', { name: 'Resume here' }).click();
-    await expect(second.getByRole('heading', { name: 'Resolve conflicting edits' })).toBeVisible();
-    await second.getByRole('radio', { name: /Incoming checkpoint/ }).check();
-    await second.getByRole('button', { name: 'Save resolution' }).click();
+    await expect(second.getByRole('heading', { name: 'Which edit should we keep?' })).toBeVisible();
+    await second.getByRole('radio', { name: /From the transfer/ }).check();
+    await second.getByRole('button', { name: 'Save my choices' }).click();
     await expect(second.getByRole('status')).toHaveText('Saved on this device');
     await second.reload();
-    await expect(second.getByLabel('Draft note')).toHaveValue('Arrived from the checkpoint file.');
+    await expect(second.getByRole('textbox', { name: /What did you notice/ })).toHaveValue('Arrived from the checkpoint file.');
   } finally {
     await Promise.allSettled([laptop.close(), phone.close()]);
   }
@@ -79,24 +82,31 @@ test('paired devices exchange a real QR image and a checkpoint file while offlin
 
 test('history restores an earlier revision and same-browser tabs cannot overwrite a draft', async ({ context, page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create demo workspace' }).click();
-  const title = page.getByRole('textbox', { name: 'Release name' });
+  await page.getByRole('button', { name: 'Start a sample review' }).click();
+  await page.getByText('More', { exact: true }).click();
+  await page.getByRole('button', { name: 'Review details' }).click();
+  const title = page.getByRole('textbox', { name: 'Review name' });
   await title.fill('Updated release');
-  await expect(page.getByRole('status')).toHaveText('Synced across devices');
+  await expect(page.getByRole('status')).toHaveText('Saved online');
   const duplicate = await context.newPage();
   await duplicate.goto(page.url());
-  await expect(duplicate.getByRole('status')).toHaveText('Read-only in this tab');
-  await expect(duplicate.getByRole('textbox', { name: 'Release name' })).toBeDisabled();
+  await expect(duplicate.getByRole('status')).toHaveText('Viewing only in this tab');
+  await expect(duplicate.getByRole('textbox', { name: 'Review name' })).toBeDisabled();
   await page.close();
   await duplicate.getByRole('button', { name: 'Edit in this tab' }).click();
-  await expect(duplicate.getByRole('textbox', { name: 'Release name' })).toBeEnabled();
+  await expect(duplicate.getByRole('textbox', { name: 'Review name' })).toBeEnabled();
 
-  await duplicate.getByRole('button', { name: 'History', exact: true }).click();
+  await duplicate.getByText('More', { exact: true }).click();
+  await duplicate.getByRole('button', { name: 'Past saves', exact: true }).click();
+  const previews = duplicate.getByRole('button', { name: /^Preview revision / });
+  const latestBeforeRestore = (await previews.first().innerText()).match(/(\d+)$/)?.[1];
   await duplicate.getByRole('button', { name: 'Preview revision 1', exact: true }).click();
   await expect(duplicate.getByRole('heading', { name: 'Revision 1 preview' })).toBeVisible();
   await duplicate.getByRole('button', { name: 'Restore this checkpoint' }).click();
-  await expect(duplicate.getByRole('textbox', { name: 'Release name' })).toHaveValue('Storefront release');
-  await expect(duplicate.getByRole('status')).toHaveText('Synced across devices');
-  await duplicate.getByRole('button', { name: 'History', exact: true }).click();
-  await expect(duplicate.getByRole('button', { name: 'Preview revision 3', exact: true })).toBeVisible();
+  await expect(duplicate.getByRole('heading', { name: 'Storefront release', exact: true })).toBeVisible();
+  await expect(duplicate.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(duplicate.getByRole('status')).toHaveText('Saved online');
+  await duplicate.getByText('More', { exact: true }).click();
+  await duplicate.getByRole('button', { name: 'Past saves', exact: true }).click();
+  await expect(previews.first()).toHaveText(`Preview revision ${Number(latestBeforeRestore) + 1}`);
 });

@@ -4,7 +4,6 @@ import { checks, fieldLabels } from './model.ts';
 
 type Props = {
   link: string;
-  revision: number;
   checkpoint: Checkpoint;
   canImport: boolean;
   onImport: (checkpoint: Checkpoint) => Promise<void>;
@@ -38,7 +37,7 @@ function LiveScanner({ onScan, onError }: { onScan: (text: string) => void; onEr
   return <video className="scanner-video" aria-label="Camera preview" muted playsInline ref={video} />;
 }
 
-export function HandoffPanel({ link, revision, checkpoint, canImport, onImport }: Props) {
+export function HandoffPanel({ link, checkpoint, canImport, onImport }: Props) {
   const [mode, setMode] = useState<Mode>('Private link');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -48,6 +47,13 @@ export function HandoffPanel({ link, revision, checkpoint, canImport, onImport }
   const [applying, setApplying] = useState(false);
   const payload = JSON.stringify(checkpoint);
   const qrFits = byteCount(payload) <= maxQrBytes;
+  function selectMode(value: Mode) {
+    setMode(value);
+    setShowCamera(false);
+    setPending(undefined);
+    setError('');
+    setMessage('');
+  }
 
   useEffect(() => {
     if (mode !== 'Send offline' || !qrFits) return;
@@ -99,14 +105,14 @@ export function HandoffPanel({ link, revision, checkpoint, canImport, onImport }
   }
 
   return <section className="handoff-panel" aria-label="Device handoff">
-    <div className="tool-heading"><h2>Continue on another device</h2></div>
-    <div className="segmented" aria-label="Handoff methods">
-      {modes.map(item => <button key={item} type="button" aria-pressed={mode === item} onClick={() => {
-        setMode(item); setShowCamera(false); setPending(undefined); setError(''); setMessage('');
-      }}>{item}</button>)}
-    </div>
+    <h2>Keep working on another device</h2>
+    {mode !== 'Private link' && <div className="segmented" aria-label="Offline transfer options">
+      {modes.slice(1).map(item => <button key={item} type="button" aria-pressed={mode === item}
+        onClick={() => selectMode(item)}>{item}</button>)}
+      <button className="text-button" onClick={() => selectMode('Private link')}>Use a link instead</button>
+    </div>}
     {mode === 'Private link' && <>
-      <p>The link opens synced revision {revision}. Anyone with it can edit this demo workspace.</p>
+      <p>Open this link on your other device to continue from the last online save. Share it only with people who can edit this review.</p>
       <label>Private link<input readOnly value={link} onFocus={event => event.target.select()} /></label>
       <button className="secondary" onClick={async () => {
         setMessage('');
@@ -117,6 +123,7 @@ export function HandoffPanel({ link, revision, checkpoint, canImport, onImport }
           setMessage('Select and copy the link from the field above.');
         }
       }}>Copy link</button>
+      <button className="text-button" onClick={() => selectMode('Send offline')}>Transfer without internet</button>
     </>}
     {mode === 'Send offline' && <>
       <p>Open this workspace on both devices while online. Then scan the checkpoint on the receiving device or transfer the file.</p>
@@ -127,7 +134,7 @@ export function HandoffPanel({ link, revision, checkpoint, canImport, onImport }
       <small>The QR code and file contain the changed draft content. Share them only with the intended reviewer.</small>
     </>}
     {mode === 'Receive offline' && <>
-      <p>Import changes into this workspace. You’ll preview the checkpoint before applying it.</p>
+      <p>Scan a code or pick a saved file. You can review the changes before opening them.</p>
       <div className="import-actions">
         <button className="secondary" onClick={() => setShowCamera(open => !open)}>
           {showCamera ? 'Stop camera' : 'Scan with camera'}
@@ -150,8 +157,8 @@ export function HandoffPanel({ link, revision, checkpoint, canImport, onImport }
         setError('Camera unavailable. Use a QR image or checkpoint file instead.');
       }} />}
       {pending && <div className="checkpoint-preview">
-        <h3>Checkpoint preview</h3>
-        <p>{pending.position.step} · {checks.find(check => check.id === pending.position.selected)?.name} · From revision {pending.revision}</p>
+        <h3>Changes to bring over</h3>
+        <p>{checks.find(check => check.id === pending.position.selected)?.name}</p>
         {pending.changes.length > 0 && <ul>{pending.changes.map(([field, , value]) =>
           <li key={field}><strong>{fieldLabels[field]}</strong><span>{value || 'Cleared'}</span></li>,
         )}</ul>}
