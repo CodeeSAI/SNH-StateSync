@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "resumepoint",
   "main": "worker/index.ts",
-  "compatibility_date": "2026-12-01",
+  "compatibility_date": "2026-11-20",
   "workers_dev": true,
   "assets": {
     "not_found_handling": "single-page-application",

@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build && node scripts/build-offline.mjs",
     "preview": "vite preview",
     "test": "node --test tests/*.test.ts",
+    "test:e2e": "playwright test",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
@@ -17,6 +18,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.15.0",
     "@cloudflare/workers-types": "^5.20261129.1",
+    "@playwright/test": "^1.65.1",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.0",
