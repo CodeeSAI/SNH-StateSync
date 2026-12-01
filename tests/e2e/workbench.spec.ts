@@ -61,11 +61,13 @@ test('a renderer crash restores the saved offline draft and scroll position in t
   await expect(page.getByText('100% down the page')).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Saved on this device');
   const address = page.url();
-  const session = await context.newCDPSession(page);
-  await Promise.all([page.waitForEvent('crash'), session.send('Page.crash').catch(() => {})]);
-
   const reopened = await context.newPage();
   await reopened.setViewportSize({ width: 390, height: 540 });
+  const session = await context.newCDPSession(page);
+  const crash = page.waitForEvent('crash', { timeout: 10000 });
+  void session.send('Page.crash').catch(() => {});
+  await crash;
+
   await reopened.goto(address);
   await expect(reopened.getByRole('textbox', { name: /What did you notice/ })).toHaveValue('Recovered after the browser tab crashed.');
   await expect.poll(() => reopened.evaluate(() => window.scrollY)).toBeGreaterThan(0);
