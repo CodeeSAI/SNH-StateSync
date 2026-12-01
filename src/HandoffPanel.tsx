@@ -4,6 +4,7 @@ import { checks, fieldLabels } from './model.ts';
 
 type Props = {
   link: string;
+  makeViewLink?: () => Promise<string>;
   checkpoint: Checkpoint;
   canImport: boolean;
   onImport: (checkpoint: Checkpoint) => Promise<void>;
@@ -37,7 +38,7 @@ function LiveScanner({ onScan, onError }: { onScan: (text: string) => void; onEr
   return <video className="scanner-video" aria-label="Camera preview" muted playsInline ref={video} />;
 }
 
-export function HandoffPanel({ link, checkpoint, canImport, onImport }: Props) {
+export function HandoffPanel({ link, makeViewLink, checkpoint, canImport, onImport }: Props) {
   const [mode, setMode] = useState<Mode>('Private link');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -45,6 +46,9 @@ export function HandoffPanel({ link, checkpoint, canImport, onImport }: Props) {
   const [showCamera, setShowCamera] = useState(false);
   const [pending, setPending] = useState<Checkpoint>();
   const [applying, setApplying] = useState(false);
+  const [linkRole, setLinkRole] = useState<'editor' | 'viewer'>('editor');
+  const [viewLink, setViewLink] = useState('');
+  const selectedLink = linkRole === 'viewer' ? viewLink : link;
   const payload = JSON.stringify(checkpoint);
   const qrFits = byteCount(payload) <= maxQrBytes;
   function selectMode(value: Mode) {
@@ -112,18 +116,29 @@ export function HandoffPanel({ link, checkpoint, canImport, onImport }: Props) {
       <button className="text-button" onClick={() => selectMode('Private link')}>Use a link instead</button>
     </div>}
     {mode === 'Private link' && <>
-      <p>Open this link on your other device to continue from the last online save. Share it only with people who can edit this review.</p>
-      <label>Private link<input readOnly value={link} onFocus={event => event.target.select()} /></label>
-      <button className="secondary" onClick={async () => {
+      <p>Open this link on another device to continue from the last online save.</p>
+      <small>To try it on one computer, open the link in a private window or a different browser.</small>
+      {makeViewLink && <fieldset className="result-options">
+        <legend>What can this link do?</legend>
+        <label><input type="radio" name="link-role" checked={linkRole === 'editor'} onChange={() => {
+          setLinkRole('editor'); setMessage(''); setError('');
+        }} />Can edit</label>
+        <label><input type="radio" name="link-role" checked={linkRole === 'viewer'} onChange={() => {
+          setLinkRole('viewer'); setMessage(''); setError('');
+          if (!viewLink) void makeViewLink().then(setViewLink, () => setError('Could not make a view-only link.'));
+        }} />View only</label>
+      </fieldset>}
+      <label>Private link<input readOnly value={selectedLink} placeholder="Making link…" onFocus={event => event.target.select()} /></label>
+      <button className="secondary" disabled={!selectedLink} onClick={async () => {
         setMessage('');
         try {
-          await navigator.clipboard.writeText(link);
+          await navigator.clipboard.writeText(selectedLink);
           setMessage('Link copied.');
         } catch {
           setMessage('Select and copy the link from the field above.');
         }
       }}>Copy link</button>
-      <button className="text-button" onClick={() => selectMode('Send offline')}>Transfer without internet</button>
+      {makeViewLink && <button className="text-button" onClick={() => selectMode('Send offline')}>Transfer without internet</button>}
     </>}
     {mode === 'Send offline' && <>
       <p>Open this workspace on both devices while online. Then scan the checkpoint on the receiving device or transfer the file.</p>

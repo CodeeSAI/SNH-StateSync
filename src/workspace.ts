@@ -1,7 +1,8 @@
 import {
-  mergeSnapshots, sameSnapshot, type Conflict, type Field, type Remote, type Snapshot,
+  mergeSnapshots, readSnapshot, sameSnapshot, type Conflict, type Field, type Remote, type Role, type Snapshot,
 } from './model.ts';
 import { applyCheckpoint, type Checkpoint } from './checkpoint.ts';
+import { makeViewerKey } from './access.ts';
 
 type Pending = { baseRevision: number; mutationId: string; snapshot: Snapshot };
 type Workspace = {
@@ -12,6 +13,7 @@ type Workspace = {
   pending?: Pending;
   conflicts: Conflict[];
   updatedAt?: number;
+  role?: Role;
 };
 type View = {
   workspace?: Workspace;
@@ -21,6 +23,7 @@ type View = {
   error: string;
   online: boolean;
   readOnly: boolean;
+  recovery?: 'new' | 'local' | 'link' | 'offline transfer';
 };
 
 function openStorage() {
@@ -41,11 +44,23 @@ function database() {
   return storage;
 }
 
-async function stored(id: string) {
+const storageId = (id: string, role?: Role) => role === 'viewer' ? `${id}:viewer` : id;
+
+async function stored(id: string, role?: Role) {
   const db = await database();
   return new Promise<Workspace | undefined>((resolve, reject) => {
-    const request = db.transaction('workspaces').objectStore('workspaces').get(id);
-    request.onsuccess = () => resolve(request.result);
+    const request = db.transaction('workspaces').objectStore('workspaces').get(storageId(id, role));
+    request.onsuccess = () => {
+      const workspace = request.result as Workspace | undefined;
+      const draft = readSnapshot(workspace?.draft);
+      const base = readSnapshot(workspace?.base?.snapshot);
+      if (!workspace || !draft || !base) return resolve(undefined);
+      const pendingSnapshot = readSnapshot(workspace.pending?.snapshot);
+      resolve({
+        ...workspace, id, draft, base: { ...workspace.base, snapshot: base },
+        pending: workspace.pending && pendingSnapshot ? { ...workspace.pending, snapshot: pendingSnapshot } : undefined,
+      });
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -54,14 +69,14 @@ async function persist(workspace: Workspace) {
   const db = await database();
   return new Promise<void>((resolve, reject) => {
     const transaction = db.transaction('workspaces', 'readwrite');
-    transaction.objectStore('workspaces').put(workspace);
+    transaction.objectStore('workspaces').put({ ...workspace, id: storageId(workspace.id, workspace.role) });
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error);
     transaction.onerror = () => reject(transaction.error);
   });
 }
 
-const workspacePath = (id: string) => `/review/${id}`;
+export const workspacePath = (id: string, role?: Role) => `/${role === 'viewer' ? 'view' : 'review'}/${id}`;
 const apiPath = (id?: string) => id ? `/api/workspaces/${id}` : '/api/workspaces';
 const credentials = (token: string) => ({ Authorization: `Bearer ${token}` });
 
@@ -75,8 +90,11 @@ async function responseError(response: Response) {
   }
 }
 
-export const handoffLink = ({ id, token }: Workspace) =>
-  `${location.origin}${workspacePath(id)}#key=${token}`;
+export const handoffLink = ({ id, token, role }: Workspace) =>
+  `${location.origin}${workspacePath(id, role)}#key=${token}`;
+
+export const viewerLink = async ({ id, token }: Workspace) =>
+  `${location.origin}${workspacePath(id, 'viewer')}#key=${await makeViewerKey(token)}`;
 
 export type HistoryEntry = Pick<Remote, 'revision'> & Pick<Snapshot, 'title' | 'step'>;
 
@@ -96,11 +114,11 @@ export async function workspaceRevision(workspace: Access, revision: number, sig
 
 export async function recentReviews() {
   const db = await database();
-  return new Promise<{ id: string; title: string; step: Snapshot['step'] }[]>((resolve, reject) => {
+  return new Promise<{ id: string; title: string; step: Snapshot['step']; role?: Role }[]>((resolve, reject) => {
     const request = db.transaction('workspaces').objectStore('workspaces').getAll();
     request.onsuccess = () => resolve((request.result as Workspace[])
       .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
-      .map(({ id, draft }) => ({ id, title: draft.title, step: draft.step })));
+      .map(({ id, draft, role }) => ({ id: id.split(':')[0], title: draft.title, step: draft.step, role })));
     request.onerror = () => reject(request.error);
   });
 }
@@ -143,6 +161,11 @@ export function createWorkspaceController() {
   }
 
   async function takeEditing(seed: Workspace, saveNew = false) {
+    if (seed.role === 'viewer') {
+      if (saveNew) await save(seed);
+      else update({ workspace: seed });
+      return;
+    }
     if (takingTab || releaseTab) return;
     takingTab = true;
     try {
@@ -238,20 +261,25 @@ export function createWorkspaceController() {
 
   async function initialize() {
     try {
-      const id = location.pathname.match(/^\/review\/([a-f0-9-]{36})\/?$/)?.[1];
-      if (!id) return;
-      const local = await stored(id);
+      const route = location.pathname.match(/^\/(review|view)\/([a-f0-9-]{36})\/?$/);
+      if (!route) return;
+      const role: Role = route[1] === 'view' ? 'viewer' : 'editor';
+      const id = route[2];
+      const local = await stored(id, role);
       const key = new URLSearchParams(location.hash.slice(1)).get('key');
       if (local && (!key || key === local.token)) {
         await takeEditing(local);
-        if (key) history.replaceState(null, '', workspacePath(id));
+        update({ recovery: 'local' });
+        if (key) history.replaceState(null, '', workspacePath(id, role));
         void sync(true);
       } else if (key && /^[a-f0-9]{64}$/.test(key)) {
         const response = await fetch(apiPath(id), { headers: credentials(key), cache: 'no-store' });
         if (!response.ok) throw new Error(await responseError(response));
         const base: Remote = await response.json();
-        await takeEditing({ id, token: key, base, draft: base.snapshot, conflicts: [] }, true);
-        history.replaceState(null, '', workspacePath(id));
+        if ((base.role ?? 'editor') !== role) throw new Error('Open the original link to continue this review.');
+        await takeEditing({ id, token: key, base, draft: base.snapshot, conflicts: [], role }, true);
+        update({ recovery: 'link' });
+        history.replaceState(null, '', workspacePath(id, role));
       } else {
         throw new Error('Open your private link to continue this review.');
       }
@@ -271,6 +299,7 @@ export function createWorkspaceController() {
       const { id, token, remote: base }: { id: string; token: string; remote: Remote } = await response.json();
       history.replaceState(null, '', workspacePath(id));
       await takeEditing({ id, token, base, draft: base.snapshot, conflicts: [] }, true);
+      update({ recovery: 'new' });
     } catch (error) {
       update({ error: error instanceof TypeError ? 'Connect to the internet to create a workspace.'
         : error instanceof Error ? error.message : 'The workspace could not be created.' });
@@ -281,14 +310,16 @@ export function createWorkspaceController() {
 
   function edit(changes: Partial<Snapshot>) {
     const workspace = view.workspace;
-    if (!workspace || view.readOnly || workspace.conflicts.length) return;
-    void save({ ...workspace, draft: { ...workspace.draft, ...changes } }).catch(() => {});
+    if (!workspace || workspace.role === 'viewer' || view.readOnly || workspace.conflicts.length) return;
+    const draft = { ...workspace.draft, ...changes };
+    if (sameSnapshot(workspace.draft, draft)) return;
+    void save({ ...workspace, draft }).catch(() => {});
     if (view.online) scheduleSync();
   }
 
   function resolve(values: Partial<Record<Field, string>>) {
     const workspace = view.workspace;
-    if (!workspace?.conflicts.length || view.readOnly) return;
+    if (!workspace?.conflicts.length || workspace.role === 'viewer' || view.readOnly) return;
     const draft = { ...workspace.draft };
     for (const conflict of workspace.conflicts) {
       const value = values[conflict.field];
@@ -300,10 +331,13 @@ export function createWorkspaceController() {
 
   async function importCheckpoint(checkpoint: Checkpoint) {
     const workspace = view.workspace;
-    if (!workspace || workspace.id !== checkpoint.workspaceId || view.readOnly) throw new Error('Open the matching workspace in its editing tab.');
+    if (!workspace || workspace.id !== checkpoint.workspaceId || workspace.role === 'viewer' || view.readOnly) {
+      throw new Error('Open the matching workspace with an edit link.');
+    }
     if (view.syncing || workspace.conflicts.length) throw new Error('Finish syncing or resolve the current conflicts before importing.');
     const { snapshot, conflicts } = applyCheckpoint(workspace.draft, checkpoint);
     await save({ ...workspace, draft: snapshot, conflicts });
+    update({ recovery: 'offline transfer' });
     if (!conflicts.length && view.online) scheduleSync();
   }
 

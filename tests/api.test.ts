@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import worker from '../worker/index.ts';
+import { makeViewerKey } from '../src/access.ts';
 
 function setup() {
   const database = new DatabaseSync(':memory:');
@@ -75,6 +76,39 @@ test('protects workspaces and rejects stale writes without losing accepted updat
     assert.deepEqual(history.map((entry: { revision: number }) => entry.revision), [3, 2, 1]);
     const original = await (await request(`${path}/history/1`, { headers })).json();
     assert.deepEqual(original, remote);
+  } finally {
+    database.close();
+  }
+});
+
+test('viewer credentials permit recovery without writes and old clients preserve new state', async () => {
+  const { request, database } = setup();
+  try {
+    const { id, token, remote } = await (await request('', { method: 'POST' })).json();
+    const path = `/${id}`;
+    const write = (key: string, baseRevision: number, snapshot: object) => request(path, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseRevision, mutationId: crypto.randomUUID(), snapshot }),
+    });
+    const detailed = { ...remote.snapshot, checkoutNote: 'Try again', editingPoint: 'checkoutNote:1:4', minutesPerCheck: '12' };
+    assert.equal((await write(token, 1, detailed)).status, 200);
+
+    const viewer = await makeViewerKey(token);
+    const viewerHeaders = { Authorization: `Bearer ${viewer}` };
+    const shared = await (await request(path, { headers: viewerHeaders })).json();
+    assert.equal(shared.role, 'viewer');
+    assert.equal(shared.snapshot.editingPoint, 'checkoutNote:1:4');
+    assert.equal((await request(`${path}/history/1`, { headers: viewerHeaders })).status, 200);
+    assert.equal((await write(viewer, 2, { ...detailed, checkoutNote: 'Overwrite' })).status, 403);
+    assert.equal((await request(path, { headers: { Authorization: `Bearer ${await makeViewerKey(viewer)}` } })).status, 403);
+
+    const { editingPoint, decisionState, minutesPerCheck, ...olderClient } = detailed;
+    const oldSave = await write(token, 2, { ...olderClient, title: 'Earlier client still works' });
+    assert.equal(oldSave.status, 200);
+    const latest = await oldSave.json();
+    assert.equal(latest.snapshot.editingPoint, 'checkoutNote:1:4');
+    assert.equal(latest.snapshot.minutesPerCheck, '12');
   } finally {
     database.close();
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { initial, mergeSnapshots, validSnapshot } from '../src/model.ts';
+import { initial, mergeSnapshots, parseEditingPoint, readSnapshot, validSnapshot } from '../src/model.ts';
 
 test('keeps changes to independent fields', () => {
   const result = mergeSnapshots(initial, { ...initial, checkoutNote: 'Mobile bug' },
@@ -22,4 +22,19 @@ test('identical changes converge and invalid states are rejected', () => {
   assert.equal(validSnapshot(initial), true);
   assert.equal(validSnapshot({ ...initial, selected: 'missing' }), false);
   assert.equal(validSnapshot({ ...initial, checkoutNote: 'x'.repeat(1001) }), false);
+});
+
+test('historic reviews upgrade without losing a recorded decision or current recovery metadata', () => {
+  const { editingPoint, minutesPerCheck, decisionState, ...legacy } = initial;
+  const historic = readSnapshot({ ...legacy, decision: 'Ready to release' });
+  assert.equal(historic?.decisionState, 'Recorded');
+  const previous = { ...initial, editingPoint: 'checkoutNote:2:5', minutesPerCheck: '17' };
+  assert.equal(readSnapshot(legacy, previous)?.editingPoint, 'checkoutNote:2:5');
+  assert.equal(readSnapshot(legacy, previous)?.minutesPerCheck, '17');
+  assert.equal(readSnapshot({ ...legacy, madeUp: 'value' }), undefined);
+  assert.equal(validSnapshot({ ...initial, editingPoint: 'checkoutNote:5:2' }), false);
+  assert.deepEqual(parseEditingPoint(previous.editingPoint), { field: 'checkoutNote', start: 2, end: 5 });
+  const merged = mergeSnapshots(initial, previous, { ...initial, editingPoint: 'checkoutNote:0:1' });
+  assert.deepEqual(merged.conflicts, []);
+  assert.equal(merged.snapshot.editingPoint, previous.editingPoint);
 });
