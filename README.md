@@ -1,6 +1,6 @@
 # DraftLatch
 
-DraftLatch is a release-readiness workspace for **SNH’26 Web Development · SNH-WD-01 StateSync Web**. Start a release review, work through its checks, record a sign-off, and resume the exact review step and selected check later or on another device.
+DraftLatch is a release-readiness workspace for **SNH’26 Web Development · SNH-WD-01 StateSync Web**. It restores the current step, selected check, filter, unfinished notes, text selection, remaining-time estimate, and draft decision.
 
 ## Run locally
 
@@ -28,6 +28,14 @@ To test a deployment, set `RESUMEPOINT_TEST_URL` to its HTTPS address before run
 6. With both devices already paired and offline, choose **Use another device → Transfer without internet** on both. Select **Send offline** on one and **Receive offline** on the other. Scan the QR code or pick a file, preview the changes, and select **Resume here**.
 7. Use **More → Past saves** to preview an earlier saved revision. Restoring it creates a new draft and preserves the original saves.
 
+### Show the recovered state
+
+Open **Recovery proof** on each device. It shows the locally saved draft, the last online revision, and whether this device opened from a local draft, a link, or an offline transfer.
+
+1. Select part of a note on the laptop and wait for **Saved online**. Open the edit link on a second device. The same check and text selection are restored. **Jump to saved edit** focuses the corresponding field.
+2. Open **Finish review** and enter a time per remaining check. Choose a decision and write a final note. Leave the decision in draft. The second device recovers both the calculated estimate and the unfinished decision.
+3. Choose **View only** under **Use another device**. The new link opens the same saved review. Editing and restoring earlier saves require an edit link.
+
 ## Architecture
 
 ```mermaid
@@ -39,13 +47,13 @@ flowchart LR
     C <-->|Handoff link opens latest synced revision| F[Second browser]
 ```
 
-The browser stores working context and content locally before pushing. The Worker checks the workspace key and accepts a write only when its base revision is still current. Each accepted revision records a mutation ID, so replaying a write whose response was lost returns the original receipt. A three-way comparison merges edits to different fields. Divergent edits to the same field require an explicit choice.
+The browser stores working context and content locally before pushing. The Worker checks the workspace key and its role, then accepts an edit only when its base revision is still current. Each accepted revision records a mutation ID, so replaying a write whose response was lost returns the original receipt. A three-way comparison merges edits to different fields. Divergent content edits require an explicit choice. Text position travels as one field-and-selection value so conflicting cursors cannot block merging content.
 
 First-time access on another device needs an internet connection. After pairing, the devices can transfer pending edits directly through a QR code or checkpoint file. The receiving device validates the workspace, restores the review position, and asks for a choice when a local field differs. Checkpoints contain draft changes and should be treated as private. The service worker caches app files. Private snapshots are kept in IndexedDB and retrieved through authenticated API calls.
 
 When the browser supports Web Locks, one tab edits a local copy at a time. Other tabs show the stored draft and can take over after the active editor closes. Separate browser profiles and devices continue to reconcile changes through the Worker.
 
-Each demo workspace has a random ID and a 21-day access key. The handoff link carries that key in a URL fragment. The app stores it on authorized devices and sends it in an authorization header. D1 stores only the key hash. Use demo data and share the link only with someone who should be able to edit.
+Each demo workspace has a random ID and a 21-day edit key. The handoff link carries its key in a URL fragment. The app stores it on authorized devices and sends it in an authorization header. D1 stores only the edit key hash. A separate, domain-separated viewer key carries read access. The Worker denies writes from that key. Use demo data and share links with the intended reviewers.
 
 ## Deploy on Cloudflare Free
 
