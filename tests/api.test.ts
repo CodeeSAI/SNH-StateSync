@@ -98,6 +98,32 @@ test('workspace creation loads a configured template and rejects unknown templat
   }
 });
 
+test('a saved workspace restores its draft a week later', async context => {
+  const { request, database } = setup();
+  const startedAt = Date.now();
+  context.mock.timers.enable({ apis: ['Date'], now: startedAt });
+  try {
+    const { id, token, remote } = await (await request('', { method: 'POST' })).json();
+    const path = `/${id}`;
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const draft = {
+      ...remote.snapshot, step: 'Sign-off', decision: 'Needs fixes',
+      signoff: 'Waiting for the mobile fix', viewport: '850',
+    };
+    const saved = await request(path, { method: 'PUT', headers,
+      body: JSON.stringify({ baseRevision: remote.revision, mutationId: crypto.randomUUID(), snapshot: draft }),
+    });
+    assert.equal(saved.status, 200);
+    context.mock.timers.setTime(startedAt + 7 * 24 * 60 * 60 * 1000);
+    const reopened = await request(path, { headers });
+    assert.equal(reopened.status, 200);
+    assert.deepEqual((await reopened.json()).snapshot, draft);
+  } finally {
+    context.mock.timers.reset();
+    database.close();
+  }
+});
+
 test('viewer credentials permit recovery without writes and old clients preserve new state', async () => {
   const { request, database } = setup();
   try {
