@@ -21,7 +21,10 @@ self.addEventListener('fetch', event => {
     }));
     return;
   }
-  if (url.pathname.startsWith('/assets/')) {
-    event.respondWith(caches.match(url.pathname).then(response => response ?? fetch(event.request)));
+  if (url.pathname.startsWith('/assets/') || appFiles.includes(url.pathname)) {
+    const cached = appFiles.includes(url.pathname)
+      ? caches.open(appCache).then(cache => cache.match(url.pathname))
+      : caches.match(url.pathname);
+    event.respondWith(cached.then(response => response ?? fetch(event.request)));
   }
 });

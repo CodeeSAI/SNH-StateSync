@@ -2,7 +2,6 @@ import {
   mergeSnapshots, readSnapshot, sameSnapshot, type Conflict, type Field, type Remote, type Role, type Snapshot,
 } from './model.ts';
 import { applyCheckpoint, type Checkpoint } from './checkpoint.ts';
-import { makeViewerKey } from './access.ts';
 
 type Pending = { baseRevision: number; mutationId: string; snapshot: Snapshot };
 type Workspace = {
@@ -76,6 +75,17 @@ async function persist(workspace: Workspace) {
   });
 }
 
+async function discardViewerCache(id: string) {
+  const db = await database();
+  return new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction('workspaces', 'readwrite');
+    transaction.objectStore('workspaces').delete(storageId(id, 'viewer'));
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
 export const workspacePath = (id: string, role?: Role) => `/${role === 'viewer' ? 'view' : 'review'}/${id}`;
 const apiPath = (id?: string) => id ? `/api/workspaces/${id}` : '/api/workspaces';
 const credentials = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -93,8 +103,17 @@ async function responseError(response: Response) {
 export const handoffLink = ({ id, token, role }: Workspace) =>
   `${location.origin}${workspacePath(id, role)}#key=${token}`;
 
-export const viewerLink = async ({ id, token }: Workspace) =>
-  `${location.origin}${workspacePath(id, 'viewer')}#key=${await makeViewerKey(token)}`;
+export async function viewerLink({ id, token }: Workspace, replace = false) {
+  const response = await fetch(`${apiPath(id)}/view-link`, {
+    method: replace ? 'POST' : 'GET', headers: credentials(token), cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(await responseError(response));
+  const { key }: { key: string } = await response.json();
+  return `${location.origin}${workspacePath(id, 'viewer')}#key=${key}`;
+}
+
+const isViewerDenied = (response: Response) => (response.status === 401 || response.status === 403)
+  && response.headers.get('Content-Type')?.startsWith('application/json');
 
 export type HistoryEntry = Pick<Remote, 'revision'> & Pick<Snapshot, 'title' | 'step'>;
 
@@ -207,6 +226,12 @@ export function createWorkspaceController() {
     return save({ ...workspace, base: remote, draft: snapshot, pending: undefined, conflicts });
   }
 
+  async function closeRevokedView(id: string) {
+    update({ workspace: undefined, error: 'This view-only link no longer works. Ask for a new link.' });
+    await queue;
+    await discardViewerCache(id).catch(() => {});
+  }
+
   async function sync(pull: boolean) {
     const current = view.workspace;
     if (!current || view.readOnly || view.syncing || !view.online || current.conflicts.length) return;
@@ -222,6 +247,10 @@ export function createWorkspaceController() {
           const response = await fetch(apiPath(workspace.id), {
             headers: credentials(workspace.token), cache: 'no-store',
           });
+          if (workspace.role === 'viewer' && isViewerDenied(response)) {
+            await closeRevokedView(workspace.id);
+            break;
+          }
           if (!response.ok) throw new Error(await responseError(response));
           const remote: Remote = await response.json();
           if (view.readOnly) break;
@@ -268,6 +297,21 @@ export function createWorkspaceController() {
       const local = await stored(id, role);
       const key = new URLSearchParams(location.hash.slice(1)).get('key');
       if (local && (!key || key === local.token)) {
+        if (role === 'viewer' && view.online) {
+          const response = await fetch(apiPath(id), { headers: credentials(local.token), cache: 'no-store' }).catch(() => undefined);
+          if (response && isViewerDenied(response)) {
+            history.replaceState(null, '', workspacePath(id, role));
+            await closeRevokedView(id);
+            return;
+          }
+          if (response?.ok) {
+            const base: Remote = await response.json();
+            await save({ ...local, base, draft: base.snapshot });
+            update({ recovery: 'link' });
+            if (key) history.replaceState(null, '', workspacePath(id, role));
+            return;
+          }
+        }
         await takeEditing(local);
         update({ recovery: 'local' });
         if (key) history.replaceState(null, '', workspacePath(id, role));
@@ -356,6 +400,10 @@ export function createWorkspaceController() {
   });
   window.addEventListener('pageshow', event => {
     if (event.persisted && view.workspace) void editInThisTab();
+  });
+  window.addEventListener('hashchange', () => {
+    if (!new URLSearchParams(location.hash.slice(1)).has('key')) return;
+    void queue.then(() => location.reload());
   });
   async function editInThisTab() {
     if (!view.workspace || !view.readOnly) return;

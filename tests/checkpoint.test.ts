@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyCheckpoint, createCheckpoint, parseCheckpoint } from '../src/checkpoint.ts';
+import { applyCheckpoint, createCheckpoint, packCheckpointQr, parseCheckpoint, sealCheckpoint, verifyCheckpoint } from '../src/checkpoint.ts';
 import { initial } from '../src/model.ts';
 
 test('a checkpoint carries draft changes and location without workspace credentials', () => {
@@ -14,6 +14,19 @@ test('a checkpoint carries draft changes and location without workspace credenti
   assert.equal(importResult.snapshot.scope, 'Local scope');
   assert.equal(importResult.snapshot.checkoutStatus, 'Passed');
   assert.deepEqual(importResult.conflicts, []);
+});
+
+test('new checkpoints detect modified contents or incorrect edit keys', async () => {
+  const checkpoint = createCheckpoint('review', { revision: 2, snapshot: initial }, { ...initial, checkoutNote: 'Original draft' });
+  const payload = await sealCheckpoint(checkpoint, 'editor-test-key');
+  assert.equal(payload.includes('editor-test-key'), false);
+  assert.deepEqual(await verifyCheckpoint(payload, 'review', 'editor-test-key'), { checkpoint, verified: true });
+  const qrPayload = packCheckpointQr(payload);
+  assert(qrPayload.length < payload.length);
+  assert.deepEqual(await verifyCheckpoint(qrPayload, 'review', 'editor-test-key'), { checkpoint, verified: true });
+  await assert.rejects(() => verifyCheckpoint(payload.replace('Original draft', 'Altered draft'), 'review', 'editor-test-key'), /was changed/);
+  await assert.rejects(() => verifyCheckpoint(payload, 'review', 'different-key'), /different edit link/);
+  assert.equal((await verifyCheckpoint(JSON.stringify(checkpoint), 'review', 'editor-test-key')).verified, false);
 });
 
 test('checkpoint import validates identity and preserves different local edits', () => {

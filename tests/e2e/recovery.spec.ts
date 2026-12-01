@@ -60,3 +60,66 @@ test('another device restores exact editing context, a draft decision, estimate,
     await Promise.allSettled([laptop.close(), tablet.close(), observer.close()]);
   }
 });
+
+test('the credited editor can replace a view-only link without disturbing their draft', async ({ browser, page }) => {
+  const viewer = await browser.newContext();
+  try {
+    const response = await page.goto('/');
+    await expect(page.getByRole('link', { name: 'R SAI GANESH' })).toHaveAttribute('href', 'https://github.com/CodeeSAI');
+    if (process.env.RESUMEPOINT_TEST_URL) {
+      expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+      expect(response?.headers()['referrer-policy']).toBe('no-referrer');
+    }
+    await page.getByRole('button', { name: 'Start a sample review' }).click();
+    await page.getByRole('textbox', { name: /What did you notice/ }).fill('Editor work remains available.');
+    await expect(page.getByRole('status')).toHaveText('Saved online');
+    await page.getByRole('button', { name: 'Use another device' }).click();
+    await page.getByRole('radio', { name: 'View only', exact: true }).check();
+    await expect(page.getByLabel('Private link')).toHaveValue(/\/view\//);
+    const originalLink = await page.getByLabel('Private link').inputValue();
+    const viewerPage = await viewer.newPage();
+    await viewerPage.goto(originalLink);
+    await expect(viewerPage.getByRole('status')).toHaveText('View only');
+    await expect(viewerPage.getByRole('textbox', { name: /What did you notice/ })).toHaveValue('Editor work remains available.');
+
+    await page.getByRole('button', { name: 'Replace view-only link' }).click();
+    await page.getByRole('button', { name: 'Replace link', exact: true }).click();
+    await expect(page.getByText('View-only link replaced.')).toBeVisible();
+    const newLink = await page.getByLabel('Private link').inputValue();
+    expect(newLink).not.toEqual(originalLink);
+    await viewerPage.reload();
+    await expect(viewerPage.getByRole('alert')).toHaveText('This view-only link no longer works. Ask for a new link.');
+    await expect(viewerPage.getByRole('textbox', { name: /What did you notice/ })).toHaveCount(0);
+
+    await viewerPage.goto(newLink);
+    await expect(viewerPage.getByRole('status')).toHaveText('View only');
+    await expect(viewerPage.getByRole('textbox', { name: /What did you notice/ })).toHaveValue('Editor work remains available.');
+    await expect(page.getByRole('status')).toHaveText('Saved online');
+  } finally {
+    await viewer.close();
+  }
+});
+
+test('dark mode follows the system first and survives a phone-sized offline reload', async ({ browser, baseURL }) => {
+  const phone = await browser.newContext({ viewport: { width: 320, height: 780 }, colorScheme: 'dark' });
+  try {
+    const page = await phone.newPage();
+    await page.goto(baseURL!);
+    const theme = page.getByRole('button', { name: 'Dark mode' });
+    await expect(theme).toHaveAttribute('aria-pressed', 'true');
+    await theme.click();
+    await expect(theme).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: 'Start a sample review' }).click();
+    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await theme.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await phone.setOffline(true);
+    await page.reload();
+    await expect(theme).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  } finally {
+    await phone.close();
+  }
+});

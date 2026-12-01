@@ -1,4 +1,5 @@
 import { fields, initial, validSnapshot, type Conflict, type Field, type Remote, type Snapshot } from './model.ts';
+import { equalKeys } from './access.ts';
 
 const coreLocationFields = ['step', 'selected', 'filter'] as const;
 const locationFields = [...coreLocationFields, 'editingPoint'] as const;
@@ -18,6 +19,60 @@ export type Checkpoint = {
 export const maxCheckpointBytes = 64 * 1024;
 export const maxQrBytes = 850;
 export const byteCount = (text: string) => new TextEncoder().encode(text).byteLength;
+const packedPrefix = 'DL2.';
+
+export function packCheckpointQr(text: string) {
+  const { checkpoint, tag }: { checkpoint: Checkpoint; tag: string } = JSON.parse(text);
+  const { position } = checkpoint;
+  return packedPrefix + JSON.stringify([
+    checkpoint.workspaceId, checkpoint.revision, position.step, position.selected,
+    position.filter, position.editingPoint, checkpoint.changes, tag,
+  ]);
+}
+
+function expandCheckpointQr(text: string) {
+  if (!text.startsWith(packedPrefix)) return text;
+  const data: unknown = JSON.parse(text.slice(packedPrefix.length));
+  if (byteCount(text) > maxQrBytes || !Array.isArray(data) || data.length !== 8) {
+    throw new Error('Invalid compact checkpoint.');
+  }
+  const [workspaceId, revision, step, selected, filter, editingPoint, changes, tag] = data;
+  return JSON.stringify({
+    checkpoint: { version: 1, workspaceId, revision, position: { step, selected, filter, editingPoint }, changes },
+    tag,
+  });
+}
+
+async function checkpointTag(checkpoint: unknown, editKey: string) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', encoder.encode(editKey), {
+    name: 'HMAC', hash: 'SHA-256',
+  }, false, ['sign']);
+  const message = encoder.encode(`draftlatch:checkpoint:v2:${JSON.stringify(checkpoint)}`);
+  const digest = await crypto.subtle.sign('HMAC', key, message);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function sealCheckpoint(checkpoint: Checkpoint, editKey: string) {
+  return JSON.stringify({ checkpoint, tag: await checkpointTag(checkpoint, editKey) });
+}
+
+export async function verifyCheckpoint(text: string, workspaceId: string, editKey: string) {
+  if (byteCount(text) > maxCheckpointBytes) throw new Error('This checkpoint is too large.');
+  try { text = expandCheckpointQr(text); }
+  catch { throw new Error('This checkpoint QR code could not be read. Ask for the checkpoint file.'); }
+  let value: unknown;
+  try { value = JSON.parse(text); }
+  catch { throw new Error('Choose a DraftLatch checkpoint file or QR code.'); }
+  if (value && typeof value === 'object' && ('checkpoint' in value || 'tag' in value)) {
+    if (!('checkpoint' in value) || !('tag' in value) || typeof value.tag !== 'string'
+      || !/^[a-f0-9]{64}$/.test(value.tag) || !equalKeys(value.tag, await checkpointTag(value.checkpoint, editKey))) {
+      throw new Error('This checkpoint was changed or made with a different edit link.');
+    }
+    return { checkpoint: parseCheckpoint(JSON.stringify(value.checkpoint), workspaceId), verified: true };
+  }
+  return { checkpoint: parseCheckpoint(text, workspaceId), verified: false };
+}
 
 export function createCheckpoint(workspaceId: string, base: Remote, draft: Snapshot): Checkpoint {
   const changes: Checkpoint['changes'] = [];

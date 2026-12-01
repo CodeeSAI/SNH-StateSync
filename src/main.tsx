@@ -23,6 +23,36 @@ function Brand() {
   </a>;
 }
 
+function Contributor() {
+  return <span className="contributor">Contributor · <a href="https://github.com/CodeeSAI" rel="noreferrer">R SAI GANESH</a></span>;
+}
+
+function ThemeToggle() {
+  const preference = '(prefers-color-scheme: dark)';
+  const isDark = () => {
+    const saved = document.documentElement.dataset.theme;
+    return saved ? saved === 'dark' : window.matchMedia(preference).matches;
+  };
+  const [dark, setDark] = useState(isDark);
+  useEffect(() => {
+    const system = window.matchMedia(preference);
+    const followSystem = () => setDark(isDark());
+    system.addEventListener('change', followSystem);
+    return () => system.removeEventListener('change', followSystem);
+  }, []);
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#131914' : '#eff0ed');
+  }, [dark]);
+  return <button type="button" className="theme-toggle" aria-label="Dark mode" aria-pressed={dark} onClick={() => {
+    const mode = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = mode;
+    try { localStorage.setItem('draftlatch-theme', mode); } catch {}
+    setDark(!dark);
+  }}>
+    <span aria-hidden="true">{dark ? '☀' : '☾'}</span> Dark mode
+  </button>;
+}
+
 function Landing({ error, loading }: { error: string; loading: boolean }) {
   const [reviews, setReviews] = useState<Awaited<ReturnType<typeof recentReviews>>>([]);
   useEffect(() => {
@@ -33,7 +63,7 @@ function Landing({ error, loading }: { error: string; loading: boolean }) {
     return () => { active = false; };
   }, []);
   return <div className="landing">
-    <header className="landing-header"><Brand /></header>
+    <header className="landing-header"><div className="brand-controls"><Brand /><ThemeToggle /></div><Contributor /></header>
     <main className="landing-content">
       <div className="hero-copy">
         <h1>Is your website<br className="hero-break" /> ready to share?</h1>
@@ -42,6 +72,7 @@ function Landing({ error, loading }: { error: string; loading: boolean }) {
           {loading ? 'Opening review…' : 'Start a sample review'}
         </button>
         <p className="sample-note">Try it with an example online shop.</p>
+        <a className="judge-guide" href="https://github.com/CodeeSAI/SNH-StateSync#try-the-judge-flow" rel="noreferrer">Judge walkthrough</a>
         {error && <p className="error" role="alert">{error}</p>}
         {reviews.length > 0 && <section className="device-reviews">
           <h2>Reviews on this device</h2>
@@ -246,7 +277,7 @@ function App() {
   }
   return <div className="app-shell">
     <header className="app-header">
-      <Brand />
+      <div className="brand-controls"><Brand /><ThemeToggle /></div>
       <div className="action-row">
         <span className={`pill sync-status ${!view.readOnly && view.online && inSync && !view.error ? 'passed' : 'waiting'}`} role="status">
           <span className="status-dot" />{status}
@@ -291,7 +322,8 @@ function App() {
         </div>
       </div>
       {showHandoff && <HandoffPanel link={handoffLink(workspace)}
-        makeViewLink={canEdit ? () => viewerLink(workspace) : undefined}
+        editKey={canEdit ? workspace.token : undefined}
+        makeViewLink={canEdit ? replace => viewerLink(workspace, replace) : undefined}
         checkpoint={createCheckpoint(workspace.id, base, draft)} canImport={!blocksEditing && !view.syncing}
         onImport={async checkpoint => {
           await controller.importCheckpoint(checkpoint);
@@ -320,6 +352,7 @@ function App() {
       </div>
       <footer className="app-footer">
         <span>{view.online ? 'Changes save automatically.' : 'You’re offline. Keep working on this device.'}</span>
+        <Contributor />
       </footer>
     </main>
   </div>;

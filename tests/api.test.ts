@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import worker from '../worker/index.ts';
-import { makeViewerKey } from '../src/access.ts';
+import { keyHash, viewerKeyFromHash } from '../src/access.ts';
 
 function setup() {
   const database = new DatabaseSync(':memory:');
   database.exec(readFileSync(new URL('../migrations/0001_workspaces.sql', import.meta.url), 'utf8'));
+  database.exec(readFileSync(new URL('../migrations/0002_view_link_rotation.sql', import.meta.url), 'utf8'));
 
   const DB = {
     prepare(query: string) {
@@ -94,14 +95,17 @@ test('viewer credentials permit recovery without writes and old clients preserve
     const detailed = { ...remote.snapshot, checkoutNote: 'Try again', editingPoint: 'checkoutNote:1:4', minutesPerCheck: '12' };
     assert.equal((await write(token, 1, detailed)).status, 200);
 
-    const viewer = await makeViewerKey(token);
+    const shareResponse = await request(`${path}/view-link`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(shareResponse.headers.get('Cache-Control'), 'no-store');
+    const { key: viewer } = await shareResponse.json();
     const viewerHeaders = { Authorization: `Bearer ${viewer}` };
     const shared = await (await request(path, { headers: viewerHeaders })).json();
     assert.equal(shared.role, 'viewer');
     assert.equal(shared.snapshot.editingPoint, 'checkoutNote:1:4');
     assert.equal((await request(`${path}/history/1`, { headers: viewerHeaders })).status, 200);
     assert.equal((await write(viewer, 2, { ...detailed, checkoutNote: 'Overwrite' })).status, 403);
-    assert.equal((await request(path, { headers: { Authorization: `Bearer ${await makeViewerKey(viewer)}` } })).status, 403);
+    assert.equal((await request(`${path}/view-link`, { headers: viewerHeaders })).status, 403);
+    assert.equal((await request(`${path}/view-link`, { method: 'POST', headers: viewerHeaders })).status, 403);
 
     const { editingPoint, decisionState, minutesPerCheck, ...olderClient } = detailed;
     const oldSave = await write(token, 2, { ...olderClient, title: 'Earlier client still works' });
@@ -109,6 +113,25 @@ test('viewer credentials permit recovery without writes and old clients preserve
     const latest = await oldSave.json();
     assert.equal(latest.snapshot.editingPoint, 'checkoutNote:1:4');
     assert.equal(latest.snapshot.minutesPerCheck, '12');
+
+    const replaced = await request(`${path}/view-link`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(replaced.status, 200);
+    const { key: newViewer } = await replaced.json();
+    assert.notEqual(viewer, newViewer);
+    assert.equal((await request(path, { headers: viewerHeaders })).status, 403);
+    assert.equal((await request(path, { headers: { Authorization: `Bearer ${newViewer}` } })).status, 200);
+    assert.equal((await request(path, { headers: { Authorization: `Bearer ${token}` } })).status, 200);
+    assert.equal((await request(path, { headers: {
+      Authorization: `Bearer ${await viewerKeyFromHash(await keyHash(token))}`,
+    } })).status, 403);
+
+    // Workspaces created by the preceding release have no viewer_links row.
+    database.prepare('DELETE FROM viewer_links WHERE workspace_id = ?').run(id);
+    const legacyViewer = await viewerKeyFromHash(await keyHash(token));
+    assert.equal((await request(path, { headers: { Authorization: `Bearer ${legacyViewer}` } })).status, 200);
+    database.prepare('UPDATE workspaces SET expires_at = 0 WHERE id = ?').run(id);
+    assert.equal((await request(path, { headers: { Authorization: `Bearer ${legacyViewer}` } })).status, 403);
+    assert.equal((await write(token, latest.revision, latest.snapshot)).status, 403);
   } finally {
     database.close();
   }

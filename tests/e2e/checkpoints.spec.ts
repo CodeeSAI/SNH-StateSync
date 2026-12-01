@@ -28,6 +28,7 @@ test('paired devices exchange a real QR image and a checkpoint file while offlin
     await second.getByRole('button', { name: 'Receive offline' }).click();
     await second.getByLabel('QR image').setInputFiles({ name: 'checkpoint.png', mimeType: 'image/png', buffer: Buffer.from(qrData, 'base64') });
     await expect(second.getByRole('heading', { name: 'Changes to bring over' })).toBeVisible();
+    await expect(second.getByText(/Verified for this review/)).toBeVisible();
     await second.getByRole('button', { name: 'Resume here' }).click();
     await expect(second.getByRole('textbox', { name: /What did you notice/ })).toHaveValue('Arrived from the offline QR.');
     await expect(second.getByRole('radio', { name: 'Works', exact: true })).toBeChecked();

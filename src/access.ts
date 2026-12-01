@@ -3,10 +3,8 @@ export async function keyHash(value: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export const viewerKeyFromHash = (editorHash: string) => keyHash(`draftlatch:view:v1:${editorHash}`);
-
-export async function makeViewerKey(editorKey: string) {
-  return viewerKeyFromHash(await keyHash(editorKey));
+export function viewerKeyFromHash(editorHash: string, nonce = '') {
+  return keyHash(nonce ? `draftlatch:view:v2:${editorHash}:${nonce}` : `draftlatch:view:v1:${editorHash}`);
 }
 
 export function equalKeys(left: string, right: string) {
