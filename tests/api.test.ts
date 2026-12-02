@@ -6,7 +6,7 @@ import worker from '../worker/index.ts';
 import { keyHash, viewerKeyFromHash } from '../src/access.ts';
 import { startingReview } from '../src/model.ts';
 
-function setup() {
+function setup(allowWrite = (_key: string) => true) {
   const database = new DatabaseSync(':memory:');
   database.exec(readFileSync(new URL('../migrations/0001_workspaces.sql', import.meta.url), 'utf8'));
   database.exec(readFileSync(new URL('../migrations/0002_view_link_rotation.sql', import.meta.url), 'utf8'));
@@ -35,7 +35,7 @@ function setup() {
       }
     },
   };
-  const WRITE_LIMIT = { limit: () => ({ success: true }) };
+  const WRITE_LIMIT = { limit: ({ key }: { key: string }) => ({ success: allowWrite(key) }) };
   const request = (path: string, init?: RequestInit) =>
     worker.fetch(new Request(`https://resumepoint.test/api/workspaces${path}`, init),
       { DB, WRITE_LIMIT } as unknown as Parameters<typeof worker.fetch>[1]);
@@ -48,6 +48,7 @@ test('protects workspaces and rejects stale writes without losing accepted updat
     const created = await request('', { method: 'POST' });
     assert.equal(created.status, 201);
     const { id, token, remote } = await created.json();
+    assert.equal(database.prepare('SELECT token_hash FROM workspaces WHERE id = ?').get(id)?.token_hash, await keyHash(token));
     const path = `/${id}`;
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
     const second = await (await request('', { method: 'POST' })).json();
@@ -93,6 +94,58 @@ test('workspace creation loads a configured template and rejects unknown templat
     assert.equal(selected.status, 201);
     assert.deepEqual((await selected.json()).remote.snapshot, startingReview('accessibility'));
     assert.equal((await create('unknown-template')).status, 400);
+  } finally {
+    database.close();
+  }
+});
+
+test('rejects cross-origin, malformed, and oversized writes without changing the review', async () => {
+  const { request, database } = setup();
+  try {
+    const foreign = { Origin: 'https://another-site.test', 'Content-Type': 'application/json' };
+    assert.equal((await request('', { method: 'POST', headers: foreign, body: '{"template":"website"}' })).status, 403);
+    const created = await request('', { method: 'POST' });
+    const { id, token, remote } = await created.json();
+    const path = `/${id}`;
+    const authorization = { Authorization: `Bearer ${token}` };
+    assert.equal(created.headers.get('Cache-Control'), 'no-store');
+    assert.equal(created.headers.get('Referrer-Policy'), 'no-referrer');
+    assert.equal((await request(path, { headers: { ...authorization, ...foreign } })).status, 403);
+    const mutation = { baseRevision: remote.revision, mutationId: crypto.randomUUID(), snapshot: remote.snapshot };
+    const write = (body: string, type = 'application/json') => request(path, {
+      method: 'PUT', headers: { ...authorization, 'Content-Type': type }, body,
+    });
+    assert.equal((await write(JSON.stringify(mutation), 'application/json-invalid')).status, 400);
+    assert.equal((await write('{')).status, 400);
+    assert.equal((await write(JSON.stringify({ ...mutation, snapshot: { ...remote.snapshot, unknown: true } }))).status, 400);
+    assert.equal((await write(JSON.stringify({ ...mutation, snapshot: { ...remote.snapshot, scope: 'a'.repeat(64 * 1024) } }))).status, 400);
+    assert.equal((await request(path, { method: 'DELETE', headers: authorization })).status, 405);
+    assert.deepEqual(await (await request(path, { headers: authorization })).json(), remote);
+    assert.equal((await write(JSON.stringify(mutation), 'Application/JSON; charset=utf-8')).status, 200);
+  } finally {
+    database.close();
+  }
+});
+
+test('write limits protect workspace creation, edits, and link rotation', async () => {
+  const blocked = new Set<string>();
+  const { request, database } = setup(key => !blocked.has(key));
+  try {
+    blocked.add('create:local');
+    assert.equal((await request('', { method: 'POST' })).status, 429);
+    blocked.clear();
+    const { id, token, remote } = await (await request('', { method: 'POST' })).json();
+    const path = `/${id}`;
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    blocked.add(`update:${id}`);
+    blocked.add(`view-link:${id}`);
+    const before = await (await request(`${path}/view-link`, { headers })).json();
+    assert.equal((await request(`${path}/view-link`, { headers, method: 'POST' })).status, 429);
+    assert.equal((await request(path, { method: 'PUT', headers,
+      body: JSON.stringify({ baseRevision: remote.revision, mutationId: crypto.randomUUID(), snapshot: remote.snapshot }),
+    })).status, 429);
+    assert.deepEqual(await (await request(`${path}/view-link`, { headers })).json(), before);
+    assert.deepEqual(await (await request(path, { headers })).json(), remote);
   } finally {
     database.close();
   }

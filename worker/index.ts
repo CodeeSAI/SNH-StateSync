@@ -27,7 +27,8 @@ function decode(row: RevisionRow): Remote {
 }
 
 async function readBody(request: Request) {
-  if (!request.body || !request.headers.get('Content-Type')?.startsWith('application/json')) {
+  const mediaType = request.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (!request.body || mediaType !== 'application/json') {
     return null;
   }
   const reader = request.body.getReader();
