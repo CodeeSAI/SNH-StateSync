@@ -38,8 +38,13 @@ test('a second device recovers the selected template, custom check, board order,
     await page.getByText('Choose a template', { exact: true }).click();
     await page.getByLabel('Choose a review template').selectOption('accessibility');
     await expect(page.getByRole('heading', { name: 'Accessibility review' })).toBeVisible();
+    const creation = page.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/workspaces', { timeout: 20000 });
     await page.getByRole('button', { name: 'Start a sample review' }).click();
-    await expect(page.getByRole('heading', { name: 'Read at 200% zoom' })).toBeVisible();
+    const response = await creation;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON().template).toBe('accessibility');
+    await expect(page.getByRole('heading', { name: 'Read at 200% zoom' })).toBeVisible({ timeout: 10000 });
     await page.getByText('More', { exact: true }).click();
     await page.getByRole('button', { name: 'Review details' }).click();
     await page.getByText('Edit checklist names and instructions', { exact: true }).click();
