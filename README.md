@@ -41,6 +41,19 @@ Open **More → Recovery proof** on each device. It shows the locally saved draf
 2. Open **Finish review**, expand **Estimated time left**, and enter a time per remaining check. Choose a decision and write a final note. Leave the decision in draft. The second device recovers both the calculated estimate and the unfinished decision.
 3. Choose **View only** under **Use another device**. The new link opens the same saved review. Editing and restoring earlier saves require an edit link.
 
+### StateSync acceptance checks
+
+| Requirement | What the tests verify |
+| --- | --- |
+| State capture | The draft preserves notes, the current step, selected check, filter, text selection, workspace view, and relative scroll position. |
+| State synchronization | A second browser receives the accepted revision. Retrying the same mutation returns the original receipt, and stale saves trigger reconciliation. |
+| Conflict resolution | Changes to different fields merge. The user chooses between conflicting edits to the same field, including when importing a checkpoint. |
+| Cross-device recovery | A private link restores state in a separate browser profile. Previously paired devices can move an offline draft by QR code or checkpoint file. |
+| Offline and online transition | An unsynced draft survives a full browser restart and a renderer crash. Reconnecting publishes the draft. |
+| Unfinished workflows | The second device can resume a draft decision, sign-off notes, and a temporary time estimate. An API test also advances the clock by a week and reopens the same draft. |
+
+Security coverage includes access-key validation, expiry, view-only write restrictions, link rotation, private-response cache headers, request validation, write limits, and signed checkpoint integrity. Review content and access keys saved for offline use are readable by the local browser profile. Exported checkpoint files carry draft text in plain text. Access is based on possession of the assigned link, and the default online lifetime is 21 days. Production browser tests use independent Chromium profiles to represent devices.
+
 ### Configuration
 
 Project metadata, contributor credit, starter templates, and the default workspace lifetime come from [config/project.json](config/project.json). Review names, checklist names and instructions, order, board status, and layout belong to the saved workspace. Fixed check IDs keep earlier saves and signed transfers readable when the displayed names change.

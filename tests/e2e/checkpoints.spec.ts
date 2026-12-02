@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('paired devices exchange a real QR image and a checkpoint file while offline', async ({ browser, baseURL }) => {
+test('a fresh device opens the last online save and receives unsynced work by QR and file', async ({ browser, baseURL }) => {
   const laptop = await browser.newContext();
   const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
   try {
@@ -11,13 +11,19 @@ test('paired devices exchange a real QR image and a checkpoint file while offlin
     await first.getByRole('button', { name: 'Next check', exact: true }).click();
     await expect(first.getByRole('status')).toHaveText('Saved online');
     await first.getByRole('button', { name: 'Use another device', exact: true }).click();
-    await second.goto(await first.getByLabel('Private link').inputValue());
-    await expect(second.getByRole('heading', { name: 'Place a test order' })).toBeVisible();
-    await Promise.all([first, second].map(page => page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))));
-    await Promise.all([laptop.setOffline(true), phone.setOffline(true)]);
+    const link = await first.getByLabel('Private link').inputValue();
+    await first.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await laptop.setOffline(true);
 
     await first.getByRole('textbox', { name: /What did you notice/ }).fill('Arrived from the offline QR.');
     await first.getByRole('radio', { name: 'Works', exact: true }).check();
+    await expect(first.getByRole('status')).toHaveText('Saved on this device');
+    await second.goto(link);
+    await expect(second.getByRole('heading', { name: 'Place a test order' })).toBeVisible();
+    await expect(second.getByRole('textbox', { name: /What did you notice/ })).toHaveValue('');
+    await second.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await phone.setOffline(true);
+
     await first.getByRole('button', { name: 'Transfer without internet' }).click();
     const qr = first.getByRole('img', { name: 'QR code for this offline checkpoint' });
     await expect(qr).toBeVisible();

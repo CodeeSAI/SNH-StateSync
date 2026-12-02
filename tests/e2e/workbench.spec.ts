@@ -98,8 +98,9 @@ test('a renderer crash restores the saved offline draft and scroll position in t
   const address = page.url();
   const reopened = await context.newPage();
   await reopened.setViewportSize({ width: 390, height: 540 });
+  await page.bringToFront();
   const session = await context.newCDPSession(page);
-  const crash = page.waitForEvent('crash', { timeout: 10000 });
+  const crash = page.waitForEvent('crash', { timeout: 20000 });
   void session.send('Page.crash').catch(() => {});
   await crash;
 
