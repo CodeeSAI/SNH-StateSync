@@ -26,11 +26,9 @@ function decode(row: RevisionRow): Remote {
   return { revision: row.revision, snapshot };
 }
 
-async function readBody(request: Request) {
+async function readBody(request: Request, empty: unknown = null) {
+  if (!request.body) return empty;
   const mediaType = request.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
-  if (!request.body || mediaType !== 'application/json') {
-    return null;
-  }
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   let length = 0;
@@ -38,9 +36,9 @@ async function readBody(request: Request) {
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (done) return JSON.parse(text + decoder.decode());
+      if (done) return length === 0 ? empty : JSON.parse(text + decoder.decode());
       length += value.byteLength;
-      if (length > maxBodyBytes) {
+      if (length > maxBodyBytes || (length > 0 && mediaType !== 'application/json')) {
         await reader.cancel();
         return null;
       }
@@ -70,7 +68,7 @@ async function handle(request: Request, env: Env) {
     if (!(await env.WRITE_LIMIT.limit({ key: `create:${client}` })).success) {
       return json({ error: 'Too many new workspaces. Try again in a minute.' }, 429);
     }
-    const options = request.body ? await readBody(request) : { template: initialTemplateId };
+    const options = await readBody(request, { template: initialTemplateId });
     const snapshot = typeof options?.template === 'string' && startingReview(options.template);
     if (!snapshot) return json({ error: 'Choose a valid review template.' }, 400);
     const days = Number(env.WORKSPACE_TTL_DAYS);

@@ -93,6 +93,9 @@ test('workspace creation loads a configured template and rejects unknown templat
     const selected = await create('accessibility');
     assert.equal(selected.status, 201);
     assert.deepEqual((await selected.json()).remote.snapshot, startingReview('accessibility'));
+    const emptyStream = await request('', { method: 'POST', body: '' });
+    assert.equal(emptyStream.status, 201);
+    assert.deepEqual((await emptyStream.json()).remote.snapshot, startingReview('website'));
     assert.equal((await create('unknown-template')).status, 400);
   } finally {
     database.close();
