@@ -80,12 +80,18 @@ function Landing({ error, loading }: { error: string; loading: boolean }) {
     return () => { active = false; };
   }, []);
   return <div className="landing">
-    <header className="landing-header"><Brand /><ThemeToggle /></header>
+    <header className="landing-header">
+      <Brand />
+      <nav className="landing-nav" aria-label="Site navigation">
+        <a href="#how-it-works">How it works</a>
+        <ThemeToggle />
+      </nav>
+    </header>
     <main className="landing-content">
       <section className="landing-hero" aria-labelledby="landing-title">
         <div className="hero-copy">
-          <h1 id="landing-title">Leave it here. <em>Pick it up anywhere.</em></h1>
-          <p className="intro">Run a release review on one device and finish on another. DraftLatch keeps your checklist, notes, and place, even while you work offline.</p>
+          <h1 id="landing-title">Pick up where <em>you left off.</em></h1>
+          <p className="intro">Start a release review on your laptop and finish on your phone. DraftLatch remembers the exact check, your notes, and where you were editing.</p>
           {error && <p className="error" role="alert">{error}</p>}
           {latest && <div className="resume-review">
             <a className="primary" href={workspacePath(latest.id, latest.role)}>{latest.role === 'viewer' ? 'Open saved review' : 'Resume review'} <span aria-hidden="true">↗</span></a>
@@ -118,25 +124,35 @@ function Landing({ error, loading }: { error: string; loading: boolean }) {
           </details>}
         </div>
         <figure className="landing-preview" aria-label="Example review moving between devices">
-          <div className="preview-device">
-            <div className="preview-device-bar"><span className="device-icon laptop-icon" aria-hidden="true" /> Laptop</div>
-            <div className="preview-document">
-              <p>Example review</p>
-              <h2>{template.title}</h2>
-              <div className="preview-check"><span aria-hidden="true" />{selectedCheck.name}</div>
+          <div className="preview-topline"><span className="status-dot" aria-hidden="true" /> Handoff preview</div>
+          <div className="preview-canvas">
+            <div className="preview-device">
+              <div className="preview-device-bar"><span className="device-icon laptop-icon" aria-hidden="true" /> Laptop</div>
+              <div className="preview-document">
+                <h2>{template.title}</h2>
+                <ul className="preview-tasks">
+                  {sampleChecks.map(check => <li className={check.id === selectedCheck.id ? 'preview-check current' : 'preview-check'} key={check.id}>
+                    <span aria-hidden="true" />{check.name}
+                  </li>)}
+                </ul>
+              </div>
+            </div>
+            <div className="preview-transfer" aria-hidden="true"><span>⇄</span></div>
+            <div className="preview-device preview-phone">
+              <div className="preview-device-bar"><span className="device-icon phone-icon" aria-hidden="true" /> Phone</div>
+              <div className="preview-document"><p>Resume at</p><div className="preview-check current"><span aria-hidden="true" />{selectedCheck.name}</div></div>
             </div>
           </div>
-          <div className="preview-transfer" aria-hidden="true"><span>↓</span></div>
-          <div className="preview-device preview-phone">
-            <div className="preview-device-bar"><span className="device-icon phone-icon" aria-hidden="true" /> Phone</div>
-            <div className="preview-document"><p>Resume here</p><div className="preview-check"><span aria-hidden="true" />{selectedCheck.name}</div></div>
-          </div>
+          <figcaption>Open the private link to continue from the last online save.</figcaption>
         </figure>
       </section>
-      <section className="landing-flow" aria-label="How DraftLatch works">
-        <article><h2>Review a release</h2><p>Check what works and note what needs fixing.</p></article>
-        <article><h2>Keep working offline</h2><p>Your draft stays on this device and syncs when you reconnect.</p></article>
-        <article><h2>Switch devices</h2><p>Open your private link to resume from the last online save.</p></article>
+      <section className="landing-workflow" id="how-it-works" aria-labelledby="workflow-title">
+        <h2 id="workflow-title">How it works</h2>
+        <div className="landing-flow">
+          <article><div className="workflow-art" aria-hidden="true"><span>✓</span></div><h3>Review a release</h3><p>Check what works and write down what needs fixing.</p></article>
+          <article><div className="workflow-art" aria-hidden="true"><span>⌁</span></div><h3>Keep working offline</h3><p>Your draft stays on this device and syncs when you reconnect.</p></article>
+          <article><div className="workflow-art" aria-hidden="true"><span>⇄</span></div><h3>Switch devices</h3><p>Use a private link online, or transfer a draft by QR or file.</p></article>
+        </div>
       </section>
     </main>
     <footer className="landing-footer">
@@ -354,7 +370,7 @@ function App() {
     <header className="app-header">
       <div className="brand-controls"><Brand /><ThemeToggle /></div>
       <div className="action-row">
-        <button className="secondary" aria-expanded={showHandoff}
+        <button className="secondary handoff-trigger" aria-expanded={showHandoff}
           onClick={() => setTool(showHandoff ? undefined : 'handoff')}>Use another device</button>
         <details className="more-actions" ref={more}
           onBlur={event => {
