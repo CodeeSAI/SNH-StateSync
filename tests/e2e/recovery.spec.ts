@@ -30,6 +30,15 @@ test('a fresh device restores the selected check, filter, and relative scroll po
     await expect(other.getByRole('radio', { name: 'Needs fixing', exact: true })).toBeChecked();
     await expect.poll(() => other.evaluate(() => Math.abs(100 * scrollY / (document.documentElement.scrollHeight - innerHeight) - 65)))
       .toBeLessThanOrEqual(2);
+
+    await other.goto('/');
+    const newer = page.waitForResponse(response => response.request().method() === 'PUT' && response.ok()
+      && Math.abs(Number(response.request().postDataJSON().snapshot?.viewport) - 300) <= 10, { timeout: 15000 });
+    await page.evaluate(() => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * 0.30));
+    await newer;
+    await other.goto(link);
+    await expect.poll(() => other.evaluate(() => Math.abs(100 * scrollY / (document.documentElement.scrollHeight - innerHeight) - 30)))
+      .toBeLessThanOrEqual(2);
   } finally {
     await tablet.close();
   }

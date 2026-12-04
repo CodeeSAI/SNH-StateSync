@@ -48,7 +48,7 @@ Open **More → Recovery proof** on each device. It shows the locally saved draf
 | State capture | The draft preserves notes, the current step, selected check, filter, text selection, workspace view, and relative scroll position. |
 | State synchronization | A second browser receives the accepted revision. Retrying the same mutation returns the original receipt, and stale saves trigger reconciliation. |
 | Conflict resolution | Changes to different fields merge. The user chooses between conflicting edits to the same field, including when importing a checkpoint. |
-| Cross-device recovery | A private link restores state in a separate browser profile. Previously paired devices can move an offline draft by QR code or checkpoint file. |
+| Cross-device recovery | A private link restores state in a separate browser profile. A previously paired device with an older copy recovers the sender’s saved revision and offline edits by QR code or checkpoint file. |
 | Offline and online transition | An unsynced draft survives a full browser restart and a renderer crash. Reconnecting publishes the draft. |
 | Unfinished workflows | The second device can resume a draft decision, sign-off notes, and a temporary time estimate. An API test also advances the clock by a week and reopens the same draft. |
 
@@ -71,7 +71,7 @@ flowchart LR
 
 The browser stores working context and content locally before pushing. The Worker checks the workspace key and its role, then accepts an edit only when its base revision is still current. Each accepted revision records a mutation ID, so replaying a write whose response was lost returns the original receipt. A three-way comparison merges edits to different fields. Divergent content edits require an explicit choice. Text position travels as one field-and-selection value so conflicting cursors cannot block merging content.
 
-First-time access on another device needs an internet connection. After pairing, the devices can transfer pending edits directly through a QR code or checkpoint file. The device verifies new checkpoints with an HMAC derived from the edit key, restores the review position, and asks for a choice when a local field differs. Older unsigned files require explicit confirmation. Checkpoints contain draft changes and should be treated as private. The service worker caches app files. Private snapshots are kept in IndexedDB and retrieved through authenticated API calls.
+First-time access on another device needs an internet connection and opens the last online save. To recover edits made after the source lost its connection, reconnect the source or use a direct QR or file transfer. New checkpoints include the source’s saved revision, pending edits, and workflow position. A paired device with an older copy merges these with its own changes and asks for a choice when edits conflict. The device verifies new checkpoints with an HMAC derived from the edit key. Older unsigned files require explicit confirmation. Checkpoints contain saved review content and draft changes and should be treated as private. The service worker caches app files. Private snapshots are kept in IndexedDB and retrieved through authenticated API calls.
 
 When the browser supports Web Locks, one tab edits a local copy at a time. Other tabs show the stored draft and can take over after the active editor closes. Separate browser profiles and devices continue to reconcile changes through the Worker.
 

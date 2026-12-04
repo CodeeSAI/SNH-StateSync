@@ -9,7 +9,7 @@ type Props = {
   checkpoint: Checkpoint;
   checks: Array<{ id: Snapshot['selected']; name: string }>;
   canImport: boolean;
-  onImport: (checkpoint: Checkpoint) => Promise<void>;
+  onImport: (checkpoint: Checkpoint, verified: boolean) => Promise<void>;
 };
 
 const modes = ['Private link', 'Send offline', 'Receive offline'] as const;
@@ -49,7 +49,9 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
   const [pending, setPending] = useState<{ checkpoint: Checkpoint; verified: boolean }>();
   const [trustLegacy, setTrustLegacy] = useState(false);
   const importedCheck = pending?.checkpoint.position.selected;
-  const importedName = pending?.checkpoint.changes.find(([field]) => field === `${importedCheck}Name`)?.[2];
+  const nameField = importedCheck ? `${importedCheck}Name` as const : undefined;
+  const importedName = pending?.checkpoint.changes.find(([field]) => field === nameField)?.[2]
+    ?? (nameField && pending?.checkpoint.base?.[nameField]);
   const [applying, setApplying] = useState(false);
   const [linkRole, setLinkRole] = useState<'editor' | 'viewer'>('editor');
   const [viewLink, setViewLink] = useState('');
@@ -66,9 +68,10 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
   useEffect(() => {
     if (mode !== 'Send offline' || !editKey) return;
     let canceled = false;
-    void sealCheckpoint(JSON.parse(draftTransfer) as Checkpoint, editKey).then(text => {
-      if (!canceled) setSealed({ source: draftTransfer, text, qrText: packCheckpointQr(text) });
-    }, () => {
+    void sealCheckpoint(JSON.parse(draftTransfer) as Checkpoint, editKey).then(async text => {
+      const qrText = await packCheckpointQr(text).catch(() => '');
+      if (!canceled) setSealed({ source: draftTransfer, text, qrText });
+    }).catch(() => {
       if (!canceled) setError('Could not prepare a secure checkpoint.');
     });
     return () => { canceled = true; };
@@ -199,9 +202,9 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
       <p>Open this workspace on both devices while online. Then scan the checkpoint on the receiving device or transfer the file.</p>
       <p>{checkpoint.changes.length} changed {checkpoint.changes.length === 1 ? 'field' : 'fields'} · {checkpoint.position.step}</p>
       {qrFits && qr?.payload === qrPayload && <div className="qr-card"><img src={qr.url} alt="QR code for this offline checkpoint" width="288" height="288" /></div>}
-      {payload && !qrFits && <p>This draft is too large for a readable QR code. Use the checkpoint file.</p>}
+      {payload && !qrFits && <p>Use the checkpoint file when a QR code is unavailable.</p>}
       <button className="secondary" disabled={!payload} onClick={download}>Download checkpoint</button>
-      <small>The QR code and file contain the changed draft content. Share them only with the intended reviewer.</small>
+      <small>The QR code and file contain saved review content and draft changes. Share them only with the intended reviewer.</small>
     </>}
     {mode === 'Receive offline' && <>
       <p>Scan a code or pick a saved file. You can review the changes before opening them.</p>
@@ -244,7 +247,7 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
         </label>}
         <button className="primary" disabled={!canImport || applying || (!pending.verified && !trustLegacy)} onClick={async () => {
           setApplying(true);
-          try { await onImport(pending.checkpoint); }
+          try { await onImport(pending.checkpoint, pending.verified); }
           catch (issue) { setError(issue instanceof Error ? issue.message : 'Could not import this checkpoint.'); }
           finally { setApplying(false); }
         }}>Resume here</button>

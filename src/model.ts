@@ -131,6 +131,13 @@ export function sameSnapshot(left: Snapshot, right: Snapshot) {
   return fields.every(field => left[field] === right[field]);
 }
 
+export function reconcileDecision(snapshot: Snapshot, ...sources: Snapshot[]) {
+  if (snapshot.decisionState === 'Recorded' && !sources.some(source => source.decisionState === 'Recorded'
+    && source.decision === snapshot.decision && source.signoff === snapshot.signoff)) {
+    snapshot.decisionState = 'Draft';
+  }
+}
+
 export function mergeSnapshots(base: Snapshot, local: Snapshot, remote: Snapshot) {
   const snapshot = { ...remote };
   const conflicts: Conflict[] = [];
@@ -141,5 +148,6 @@ export function mergeSnapshots(base: Snapshot, local: Snapshot, remote: Snapshot
     }
     Object.assign(snapshot, { [field]: local[field] });
   }
+  reconcileDecision(snapshot, local, remote);
   return { snapshot, conflicts };
 }

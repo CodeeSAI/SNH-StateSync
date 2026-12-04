@@ -365,7 +365,7 @@ function App() {
     });
   }
   return <div className="app-shell">
-    <ViewportRecovery key={`${workspace.id}:${view.recovery}:${restoreCount}`} position={draft.viewport} enabled={!blocksEditing}
+    <ViewportRecovery key={`${workspace.id}:${view.recovery}:${view.restoredRevision}:${restoreCount}`} position={draft.viewport} enabled={!blocksEditing}
       onPosition={viewport => controller.edit({ viewport })} />
     <header className="app-header">
       <div className="brand-controls"><Brand /><ThemeToggle /></div>
@@ -443,8 +443,8 @@ function App() {
         makeViewLink={canEdit ? replace => viewerLink(workspace, replace) : undefined}
         checkpoint={createCheckpoint(workspace.id, base, draft)} canImport={!blocksEditing && !view.syncing}
         checks={checks}
-        onImport={async checkpoint => {
-          await controller.importCheckpoint(checkpoint);
+        onImport={async (checkpoint, verified) => {
+          await controller.importCheckpoint(checkpoint, verified);
           setTool(undefined);
           setRestoreCount(count => count + 1);
           setAnnouncement('Review opened on this device.');

@@ -1,5 +1,43 @@
 import { expect, test } from '@playwright/test';
 
+test('a tablet with an older offline copy recovers both saved and unsynced work from the laptop', async ({ browser, page, context }) => {
+  const tablet = await browser.newContext({ viewport: { width: 768, height: 900 } });
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Start a sample review' }).click();
+    await page.getByRole('button', { name: 'Use another device' }).click();
+    const other = await tablet.newPage();
+    await other.goto(await page.getByLabel('Private link').inputValue());
+    await expect(other.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await tablet.setOffline(true);
+
+    await page.getByRole('textbox', { name: /What did you notice/ }).fill('Saved to the server after the tablet left.');
+    await page.getByRole('button', { name: 'Next check' }).click();
+    await expect(page.getByRole('status')).toHaveText('Saved online');
+    await context.setOffline(true);
+    await page.getByRole('textbox', { name: /What did you notice/ }).fill('Written while the laptop was offline.');
+    await expect(page.getByRole('status')).toHaveText('Saved on this device');
+    await page.getByRole('button', { name: 'Transfer without internet' }).click();
+    const qr = page.getByRole('img', { name: 'QR code for this offline checkpoint' });
+    await expect(qr).toBeVisible();
+    const image = (await qr.getAttribute('src'))!.split(',')[1];
+    await other.getByRole('button', { name: 'Use another device' }).click();
+    await other.getByRole('button', { name: 'Transfer without internet' }).click();
+    await other.getByRole('button', { name: 'Receive offline' }).click();
+    await other.getByLabel('QR image').setInputFiles({ name: 'checkpoint.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
+    await other.getByRole('button', { name: 'Resume here' }).click();
+    const note = other.getByRole('textbox', { name: /What did you notice/ });
+    await expect(other.getByRole('heading', { name: 'Place a test order' })).toBeVisible();
+    await expect(note).toHaveValue('Written while the laptop was offline.');
+    await other.getByRole('button', { name: /^Sign in/ }).click();
+    await expect(note).toHaveValue('Saved to the server after the tablet left.');
+    await tablet.setOffline(false);
+    await expect(other.getByRole('status')).toHaveText('Saved online');
+  } finally {
+    await tablet.close();
+  }
+});
+
 test('a fresh device opens the last online save and receives unsynced work by QR and file', async ({ browser, baseURL }) => {
   const laptop = await browser.newContext();
   const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });

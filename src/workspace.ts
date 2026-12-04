@@ -1,5 +1,5 @@
 import {
-  initialTemplateId, mergeSnapshots, readSnapshot, sameSnapshot, type Conflict, type Field, type Remote, type Role, type Snapshot,
+  initialTemplateId, mergeSnapshots, readSnapshot, reconcileDecision, sameSnapshot, type Conflict, type Field, type Remote, type Role, type Snapshot,
 } from './model.ts';
 import { applyCheckpoint, type Checkpoint } from './checkpoint.ts';
 
@@ -23,6 +23,7 @@ type View = {
   error: string;
   online: boolean;
   readOnly: boolean;
+  restoredRevision?: number;
   recovery?: 'new' | 'local' | 'link' | 'offline transfer';
 };
 
@@ -158,9 +159,9 @@ export function createWorkspaceController() {
     listeners.forEach(listener => listener());
   };
 
-  function save(workspace: Workspace) {
+  function save(workspace: Workspace, changes?: Partial<View>) {
     workspace = { ...workspace, updatedAt: Date.now() };
-    update({ workspace, saved: false });
+    update({ ...changes, workspace, saved: false });
     const write = queue.then(async () => {
       await persist(workspace);
       channel?.postMessage(workspace.id);
@@ -224,7 +225,10 @@ export function createWorkspaceController() {
 
   function acceptRemote(workspace: Workspace, remote: Remote, base: Snapshot) {
     const { snapshot, conflicts } = mergeSnapshots(base, workspace.draft, remote.snapshot);
-    return save({ ...workspace, base: remote, draft: snapshot, pending: undefined, conflicts });
+    const restore = !workspace.pending && !conflicts.length && sameSnapshot(workspace.draft, workspace.base.snapshot)
+      && (['step', 'layout', 'selected', 'viewport'] as const).some(field => snapshot[field] !== workspace.draft[field]);
+    return save({ ...workspace, base: remote, draft: snapshot, pending: undefined, conflicts },
+      restore ? { restoredRevision: remote.revision } : undefined);
   }
 
   async function closeRevokedView(id: string) {
@@ -386,17 +390,18 @@ export function createWorkspaceController() {
       if (value !== conflict.local && value !== conflict.remote) return;
       Object.assign(draft, { [conflict.field]: value });
     }
+    reconcileDecision(draft, workspace.draft, workspace.base.snapshot);
     void save({ ...workspace, draft, conflicts: [] }).then(() => sync(true), () => {});
   }
 
-  async function importCheckpoint(checkpoint: Checkpoint) {
+  async function importCheckpoint(checkpoint: Checkpoint, verified: boolean) {
     const workspace = view.workspace;
     if (!workspace || workspace.id !== checkpoint.workspaceId || workspace.role === 'viewer' || view.readOnly) {
       throw new Error('Open the matching workspace with an edit link.');
     }
     if (view.syncing || workspace.conflicts.length) throw new Error('Finish syncing or resolve the current conflicts before importing.');
-    const { snapshot, conflicts } = applyCheckpoint(workspace.draft, checkpoint);
-    await save({ ...workspace, draft: snapshot, conflicts });
+    const { snapshot, conflicts, base } = applyCheckpoint(workspace.draft, checkpoint, verified ? workspace.base : undefined);
+    await save({ ...workspace, ...(base && { base, pending: undefined }), draft: snapshot, conflicts });
     update({ recovery: 'offline transfer' });
     if (!conflicts.length && view.online) scheduleSync();
   }

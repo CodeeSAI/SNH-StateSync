@@ -16,6 +16,17 @@ test('preserves both conflicting values for the user', () => {
   assert.deepEqual(result.conflicts, [{ field: 'checkoutNote', local: 'iOS fails', remote: 'Android passes' }]);
 });
 
+test('a recorded sign-off stays a draft when a concurrent edit changes the recorded note', () => {
+  const base = { ...initial, decision: 'Ready to release', signoff: 'Original note' } as const;
+  const recorded = { ...base, decisionState: 'Recorded' } as const;
+  const edited = { ...base, signoff: 'Unfinished edit' };
+  const merged = mergeSnapshots(base, recorded, edited);
+  assert.deepEqual(merged.conflicts, []);
+  assert.equal(merged.snapshot.signoff, edited.signoff);
+  assert.equal(merged.snapshot.decisionState, 'Draft');
+  assert.equal(mergeSnapshots(base, recorded, { ...base, mobileNote: 'Independent check' }).snapshot.decisionState, 'Recorded');
+});
+
 test('identical changes converge and invalid states are rejected', () => {
   const update = { ...initial, checkoutNote: 'Verified' };
   assert.deepEqual(mergeSnapshots(initial, update, update).conflicts, []);
