@@ -57,6 +57,7 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
   const [viewLink, setViewLink] = useState('');
   const [requestingLink, setRequestingLink] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const [offlineReady, setOfflineReady] = useState(() => Boolean(navigator.serviceWorker?.controller));
   const selectedLink = linkRole === 'viewer' ? viewLink : link;
   const draftTransfer = JSON.stringify(checkpoint);
   const [sealed, setSealed] = useState<{ source: string; text: string; qrText: string }>();
@@ -64,6 +65,15 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
   const qrPayload = sealed?.source === draftTransfer ? sealed.qrText : '';
   const qrFits = Boolean(qrPayload) && byteCount(qrPayload) <= maxQrBytes;
   const transferSequence = useRef(0);
+
+  useEffect(() => {
+    const serviceWorker = navigator.serviceWorker;
+    if (!serviceWorker) return;
+    const update = () => setOfflineReady(Boolean(serviceWorker.controller));
+    serviceWorker.addEventListener('controllerchange', update);
+    update();
+    return () => serviceWorker.removeEventListener('controllerchange', update);
+  }, []);
 
   useEffect(() => {
     if (mode !== 'Send offline' || !editKey) return;
@@ -166,6 +176,9 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
     {mode === 'Private link' && <>
       <p>Open this link on another device to continue from the last online save.</p>
       <small>To try it on one computer, open the link in a private window or a different browser.</small>
+      {makeViewLink && navigator.serviceWorker && <small aria-live="polite">
+        {offlineReady ? 'Ready for offline use on this device.' : 'Keep this device online until offline setup finishes.'}
+      </small>}
       {makeViewLink && <fieldset className="result-options">
         <legend>What can this link do?</legend>
         <label><input type="radio" name="link-role" checked={linkRole === 'editor'} onChange={() => {
@@ -199,7 +212,7 @@ export function HandoffPanel({ link, editKey, makeViewLink, checkpoint, checks, 
       {makeViewLink && <button className="text-button" onClick={() => selectMode('Send offline')}>Transfer without internet</button>}
     </>}
     {mode === 'Send offline' && <>
-      <p>Open this workspace on both devices while online. Then scan the checkpoint on the receiving device or transfer the file.</p>
+      <p>Open this workspace on both devices while online and wait for offline setup on each. Then scan the checkpoint or transfer the file.</p>
       <p>{checkpoint.changes.length} changed {checkpoint.changes.length === 1 ? 'field' : 'fields'} · {checkpoint.position.step}</p>
       {qrFits && qr?.payload === qrPayload && <div className="qr-card"><img src={qr.url} alt="QR code for this offline checkpoint" width="288" height="288" /></div>}
       {payload && !qrFits && <p>Use the checkpoint file when a QR code is unavailable.</p>}

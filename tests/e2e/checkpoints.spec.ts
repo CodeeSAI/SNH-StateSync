@@ -6,9 +6,12 @@ test('a tablet with an older offline copy recovers both saved and unsynced work 
     await page.goto('/');
     await page.getByRole('button', { name: 'Start a sample review' }).click();
     await page.getByRole('button', { name: 'Use another device' }).click();
+    await expect(page.getByText('Ready for offline use on this device.')).toBeVisible({ timeout: 20000 });
     const other = await tablet.newPage();
     await other.goto(await page.getByLabel('Private link').inputValue());
     await expect(other.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await other.getByRole('button', { name: 'Use another device' }).click();
+    await expect(other.getByText('Ready for offline use on this device.')).toBeVisible({ timeout: 20000 });
     await tablet.setOffline(true);
 
     await page.getByRole('textbox', { name: /What did you notice/ }).fill('Saved to the server after the tablet left.');
@@ -21,7 +24,6 @@ test('a tablet with an older offline copy recovers both saved and unsynced work 
     const qr = page.getByRole('img', { name: 'QR code for this offline checkpoint' });
     await expect(qr).toBeVisible();
     const image = (await qr.getAttribute('src'))!.split(',')[1];
-    await other.getByRole('button', { name: 'Use another device' }).click();
     await other.getByRole('button', { name: 'Transfer without internet' }).click();
     await other.getByRole('button', { name: 'Receive offline' }).click();
     await other.getByLabel('QR image').setInputFiles({ name: 'checkpoint.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
