@@ -2,6 +2,8 @@
 
 Contributed by [R SAI GANESH](https://github.com/CodeeSAI).
 
+[Open the live app](https://resumepoint.green-space-2bf.workers.dev/) and follow the [judge walkthrough](#try-the-judge-flow).
+
 DraftLatch is a release-readiness workspace for **SNH’26 Web Development · SNH-WD-01 StateSync Web**. It restores the current step, selected check, filter, unfinished notes, text selection, remaining-time estimate, and draft decision.
 
 The appearance follows your system at first. Use **Dark mode** in the header to pick a theme for this device. It stays selected when the app is reopened offline.
