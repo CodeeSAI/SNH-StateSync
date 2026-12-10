@@ -84,6 +84,28 @@ a { color: inherit; }
   box-shadow: inset 0 1px 0 #ffffff1a, 0 22px 72px #170f222d;
 }
 .hero-copy { min-width: 0; }
+.landing-eyebrow {
+  margin: 0 0 1rem;
+  color: var(--emphasis);
+  font-size: .72rem;
+  font-weight: 750;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+@media (min-width: 800px) {
+  .landing-preview .preview-canvas { perspective: 1000px; }
+  .landing-preview .preview-device {
+    transform: rotateY(-9deg) rotateX(7deg);
+    transition: transform .4s ease;
+    box-shadow: 0 16px 28px #10091445;
+  }
+  .landing-preview .preview-phone { transform: translateZ(14px) rotateY(13deg) rotateX(7deg); }
+  .landing-preview:hover .preview-device { transform: rotateY(-3deg) rotateX(2deg); }
+  .landing-preview:hover .preview-phone { transform: translateZ(14px) rotateY(6deg) rotateX(2deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-preview .preview-device { transition: none; }
+}
 .hero-copy h1 {
   font-size: clamp(2.45rem, 4.9vw, 4.45rem); line-height: .99;
   font-weight: 780; letter-spacing: -.068em; margin-bottom: 21px;

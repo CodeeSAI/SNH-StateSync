@@ -90,6 +90,7 @@ function Landing({ error, loading }: { error: string; loading: boolean }) {
     <main className="landing-content">
       <section className="landing-hero" aria-labelledby="landing-title">
         <div className="hero-copy">
+          <p className="landing-eyebrow">Offline-first release reviews</p>
           <h1 id="landing-title">Pick up where <em>you left off.</em></h1>
           <p className="intro">Start a release review on your laptop and finish on your phone. DraftLatch remembers the exact check, your notes, and where you were editing.</p>
           {error && <p className="error" role="alert">{error}</p>}
